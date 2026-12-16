@@ -21,7 +21,9 @@ if [ "${1:-}" = dismiss ]; then
   exit 0
 fi
 
+RC_HANDLED_INIT=""
 if ! tmux has-session -t agent 2>/dev/null; then
+  RC_HANDLED_INIT=0
   tmux new-session -d -s agent -x 200 -y 50 -c "$CLICKER_REPO_DIR" /bin/bash "$CFG/run-claude.sh"
   setsid nohup /bin/bash "$CFG/agent.sh" dismiss >/dev/null 2>&1 </dev/null &
 fi
@@ -49,39 +51,49 @@ need() {
 # Remote Control sessions get archived by claude.ai while the Sprite sleeps past
 # its grace period; claude then prints "Remote Control disconnected" and never
 # reconnects. Running /remote-control and confirming the dialog revives it.
-rc_pane() { tmux capture-pane -pt agent -S -300 2>/dev/null; }
+rc_pane() { tmux capture-pane -pt agent -S - 2>/dev/null; }
 
-# True when the newest Remote Control status line in the pane is a disconnect.
-rc_disconnected() {
-  rc_pane | awk '
-    /Remote Control disconnected|\/rc failed/ { d = NR }
-    /\/remote-control is active/ { a = NR }
-    END { exit !(d > a) }'
-}
+# Number of disconnect events printed so far. claude prints nothing new on a
+# successful reconnect, so we react to new disconnect lines, not "latest status".
+rc_count() { rc_pane | grep -cE 'Remote Control disconnected|/rc failed'; }
 
 rc_url() { rc_pane | grep -o 'https://claude\.ai/code/session_[A-Za-z0-9_-]*' | tail -n1; }
 
-# One reconnect attempt. Returns 0 if the pane no longer shows a disconnect.
+rc_active() { rc_pane | grep -c '/remote-control is active'; }
+
+# One reconnect attempt. Returns 0 if claude reconnected (directly, or via the
+# Enable dialog) and no further disconnect appeared afterwards.
 rc_reconnect() {
-  local before i ok=1 url
+  local before i ok=1 url n act
   before=$(rc_url)
+  n=$(rc_count); act=$(rc_active)
   tmux send-keys -t agent -l '/remote-control'
   tmux send-keys -t agent Enter
   for i in 1 2 3 4 5 6 7 8 9 10; do
-    if rc_pane | grep -q 'Enable Remote Control'; then ok=0; break; fi
     sleep 1
+    if rc_pane | grep -q 'Enable Remote Control'; then
+      tmux send-keys -t agent Enter; ok=0; break
+    fi
+    # claude may reconnect straight away with a status line, or (if already
+    # connected) show a menu with "Disconnect this session".
+    if [ "$(rc_active)" -gt "$act" ]; then ok=0; break; fi
+    if rc_pane | tail -20 | grep -q 'Disconnect this session'; then
+      tmux send-keys -t agent Escape; ok=0; break
+    fi
   done
   if [ "$ok" != 0 ]; then
-    echo "agent.sh: remote reconnect: dialog did not appear" >&2
+    echo "agent.sh: remote reconnect: no dialog or status appeared" >&2
+    tmux send-keys -t agent Escape
+    sleep 1
     tmux send-keys -t agent C-u
     return 1
   fi
-  tmux send-keys -t agent Enter
-  for i in 1 2 3 4 5 6 7 8; do
-    sleep 2
-    rc_disconnected || break
-  done
-  if rc_disconnected; then return 1; fi
+  sleep 15
+  [ "$(rc_count)" -gt "$n" ] && return 1
+  # A reconnect via the direct path can leave a menu open; close it.
+  if rc_pane | tail -20 | grep -q 'Disconnect this session'; then
+    tmux send-keys -t agent Escape
+  fi
   url=$(rc_url)
   if [ -n "$url" ] && [ "$url" != "$before" ]; then
     printf '%s\n' "$url" > "$CFG/remote-url.tmp" && mv "$CFG/remote-url.tmp" "$CFG/remote-url"
@@ -91,17 +103,22 @@ rc_reconnect() {
 
 rc_last=0
 rc_fails=0
+# Fresh session: nothing handled yet. Existing session (agent.sh restarted):
+# older disconnects were already dealt with.
+rc_handled=${RC_HANDLED_INIT:-$(rc_count)}
 rc_check() {
   [ -e "$CFG/remote" ] || return 0
   [ "$rc_fails" -ge 5 ] && return 0
   [ -e "$CFG/busy" ] && return 0
   [ $(( $(date +%s) - rc_last )) -ge 60 ] || return 0
   [ -z "$(tmux list-clients -t agent 2>/dev/null)" ] || return 0
-  rc_disconnected || { rc_fails=0; return 0; }
+  local count
+  count=$(rc_count)
+  [ "$count" -gt "$rc_handled" ] || { rc_fails=0; return 0; }
   rc_last=$(date +%s)
   echo "agent.sh: remote control disconnected; reconnecting" >&2
   if rc_reconnect; then
-    rc_fails=0; echo "agent.sh: remote control reconnected" >&2
+    rc_handled=$(rc_count); rc_fails=0; echo "agent.sh: remote control reconnected" >&2
   else
     rc_fails=$((rc_fails + 1)); echo "agent.sh: remote reconnect failed ($rc_fails/5)" >&2
   fi
