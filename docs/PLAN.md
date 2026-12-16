@@ -12,7 +12,7 @@ environment untouched.
 | CLI language | Go, using `github.com/superfly/sprites-go` (>= v0.3.3) for control-plane calls |
 | Claude auth | Subscription, via long-lived token from `claude setup-token` |
 | Sprite lifetime | One Sprite per task, **forked from a golden base checkpoint** |
-| Access paths | Terminal attach (SSH → tmux) **and** Claude Code Remote Control (phone/web) |
+| Access paths | Terminal attach (SSH → tmux) by default. Remote Control is opt-in per task (`--remote`) and needs a per-task `claude auth login`, because refresh tokens rotate and can't be shared across forks (see spike.md) |
 
 ## Sprites 2 facts that shape the design
 
@@ -66,7 +66,8 @@ laptop: clicker ──(sprites-go API)──▶ fork base checkpoint → Sprite 
 ## CLI surface (target)
 
 ```
-clicker new <task> --repo <url> [--agent claude] [--base <checkpoint>]
+clicker new <task> --repo <url> [--agent claude] [--base <checkpoint>] [--remote]
+clicker remote <task>          # claude auth login in the task Sprite, restart with --remote-control
 clicker attach <task>          # ssh + tmux attach
 clicker ls
 clicker logs <task>            # service logs

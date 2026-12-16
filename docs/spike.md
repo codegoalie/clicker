@@ -30,13 +30,30 @@ command line:
 No secret-env feature for Sprites is documented (`secret_env_names` exists in the
 API response but isn't documented).
 
-## Open decision: Remote Control auth
+## Remote Control auth: shared login across forks (option 1) — FAILED
 
-Remote Control requires `claude auth login` (browser OAuth) instead of the
-setup-token. Options:
-1. Log in once on the golden base, and forks inherit `~/.claude/.credentials.json`.
-   Risk: forks share one refresh token. If the token rotates, one session's refresh
-   may sign out the others. Needs testing.
-2. Run `claude auth login` per task, as an extra interactive step in `clicker new`.
-3. Use terminal attach only with the setup-token; turn on Remote Control per task
-   by logging in only when you want phone access.
+Test (2026-12-16): ran `claude auth login` on the base, checkpointed it as `base-v1`
+and forked it into `spike-a` and `spike-b`.
+
+- Remote Control was active on both forks at first ("/remote-control is active").
+  The access token is valid for 480 min.
+- Forced a refresh on A (expiresAt set in the past): it worked, and **the refresh
+  token rotated**.
+- Forced a refresh on B, which still held the old refresh token:
+  `Failed to authenticate: OAuth session expired and could not be refreshed`.
+  B's credentials were wiped (`loggedIn: false`).
+- A stayed valid and could refresh again after B's failed reuse, so there is no
+  family-wide revocation.
+
+Conclusion: a login can't be shared across forks. Every fork works until its
+access token expires (≤8 h after login), and then only the first one to refresh
+survives. Logging in on the base also burns the base's login.
+
+**Decision: option 3.** Use `CLAUDE_CODE_OAUTH_TOKEN` (setup-token) by default.
+`clicker new --remote` (or `clicker remote <task>`) runs `claude auth login` in
+that task's Sprite and then restarts the agent with `--remote-control`. Never bake
+`~/.claude/.credentials.json` into the base.
+
+Cleanup: removed the stale credentials from `spike`. Checkpoint `base-v1`
+still holds a dead refresh token plus an access token that expires about 8 h after
+login.
