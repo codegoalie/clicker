@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/codegoalie/clicker/internal/shell"
 )
@@ -82,4 +84,73 @@ func (c Client) List(ctx context.Context) ([]Sprite, error) {
 		all = append(all, r.Data...)
 	}
 	return all, nil
+}
+
+// Checkpoint is a checkpoint as reported by `checkpoint list`.
+type Checkpoint struct {
+	LocalID    string `json:"local_id"`
+	ID         string `json:"id"`
+	CreateTime string `json:"create_time"`
+}
+
+// Name returns the user-facing checkpoint name (v1, ...).
+func (c Checkpoint) Name(sprite string) string {
+	n := c.LocalID
+	if n == "" {
+		n = c.ID
+	}
+	return strings.TrimPrefix(n, sprite+"-")
+}
+
+// Checkpoints lists the checkpoints of a sprite.
+func (c Client) Checkpoints(ctx context.Context, name string) ([]Checkpoint, error) {
+	lines, err := c.B.Control(ctx, "checkpoint list "+shell.Quote(name))
+	if err != nil {
+		return nil, err
+	}
+	var all []Checkpoint
+	for _, l := range lines {
+		var r struct {
+			Checkpoints []Checkpoint `json:"checkpoints"`
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return nil, err
+		}
+		all = append(all, r.Checkpoints...)
+	}
+	return all, nil
+}
+
+// Get returns the named sprite, or nil if absent.
+func (c Client) Get(ctx context.Context, name string) (*Sprite, error) {
+	list, err := c.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].Name == name {
+			return &list[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// VersionNumber parses "v<N>" and returns N.
+func VersionNumber(cp string) (int, bool) {
+	if len(cp) < 2 || cp[0] != 'v' {
+		return 0, false
+	}
+	n, err := strconv.Atoi(cp[1:])
+	return n, err == nil && n >= 0
+}
+
+// LatestVersion returns the highest v<N> among the checkpoints (0 if none).
+func LatestVersion(sprite string, cps []Checkpoint) int {
+	max := 0
+	for _, cp := range cps {
+		if n, ok := VersionNumber(cp.Name(sprite)); ok && n > max {
+			max = n
+		}
+	}
+	return max
 }

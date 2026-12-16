@@ -16,45 +16,8 @@ source "$CFG/env"
 if [ -n "${GH_TOKEN:-}" ]; then gh auth setup-git; fi
 if [ ! -d "$REPO_DIR/.git" ]; then git clone "$REPO_URL" "$REPO_DIR"; fi
 
-# b/c. seed claude config and keep-awake hooks
-REPO_DIR="$REPO_DIR" python3 - <<'PY'
-import json, os
-
-def load(p):
-    try:
-        with open(p) as f:
-            return json.load(f)
-    except (FileNotFoundError, ValueError):
-        return {}
-
-def save(p, d):
-    with open(p, "w") as f:
-        json.dump(d, f, indent=2)
-
-home = os.path.expanduser("~")
-repo = os.environ["REPO_DIR"]
-
-p = os.path.join(home, ".claude.json")
-d = load(p)
-d.update({"hasCompletedOnboarding": True, "theme": "dark", "bypassPermissionsModeAccepted": True})
-d.setdefault("projects", {}).setdefault(repo, {})["hasTrustDialogAccepted"] = True
-save(p, d)
-
-p = os.path.join(home, ".claude", "settings.json")
-d = load(p)
-d["skipDangerousModePermissionPrompt"] = True
-hooks = d.setdefault("hooks", {})
-want = {
-    "UserPromptSubmit": "mkdir -p ~/.config/clicker && touch ~/.config/clicker/busy",
-    "Stop": "rm -f ~/.config/clicker/busy",
-    "Notification": "rm -f ~/.config/clicker/busy",
-}
-for ev, cmd in want.items():
-    groups = hooks.setdefault(ev, [])
-    if not any(h.get("command") == cmd for g in groups for h in g.get("hooks", [])):
-        groups.append({"hooks": [{"type": "command", "command": cmd}]})
-save(p, d)
-PY
+# b/c. seed claude config and keep-awake hooks (seed.sh is prepended)
+REPO_DIR="$REPO_DIR" seed_claude_config
 
 # prompt (stored in a file, never interpolated into shell)
 rm -f "$CFG/prompt" "$CFG/prompt.used"
