@@ -30,9 +30,13 @@ for m in d.get("extraKnownMarketplaces", {}).values():
     ref = s.get("repo") or s.get("url") or s.get("path")
     if ref:
         print("marketplace\t" + ref)
-for name, on in d.get("enabledPlugins", {}).items():
-    if on is True:
-        print("plugin\t" + name)
+plugins = [n for n, on in d.get("enabledPlugins", {}).items() if on is True]
+# The official marketplace is built in to Claude Code locally but not declared
+# in settings, so a fresh guest must add it explicitly.
+if any(n.endswith("@claude-plugins-official") for n in plugins):
+    print("marketplace\tanthropics/claude-plugins-official")
+for n in plugins:
+    print("plugin\t" + n)
 PY
     case "$kind" in
       marketplace) claude plugin marketplace add "$arg" </dev/null || echo "warning: marketplace add $arg failed" >&2 ;;

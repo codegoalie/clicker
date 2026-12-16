@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -95,7 +96,7 @@ func baseCmd(backend func() sprites.Backend, client func() sprites.Client) *cobr
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 8, 2, ' ', 0)
 			fmt.Fprintln(tw, "CHECKPOINT\tCREATED")
 			for _, cp := range vs {
-				fmt.Fprintf(tw, "%s\t%s\n", cp.Name(name), cp.CreateTime)
+				fmt.Fprintf(tw, "%s\t%s\n", cp.Name(name), time.UnixMilli(cp.CreatedAt).Local().Format(time.DateTime))
 			}
 			return tw.Flush()
 		},

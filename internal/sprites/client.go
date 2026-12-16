@@ -88,9 +88,9 @@ func (c Client) List(ctx context.Context) ([]Sprite, error) {
 
 // Checkpoint is a checkpoint as reported by `checkpoint list`.
 type Checkpoint struct {
-	LocalID    string `json:"local_id"`
-	ID         string `json:"id"`
-	CreateTime string `json:"create_time"`
+	LocalID   string `json:"local_id"`
+	ID        string `json:"id"`
+	CreatedAt int64  `json:"created_at"` // unix milliseconds
 }
 
 // Name returns the user-facing checkpoint name (v1, ...).
