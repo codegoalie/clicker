@@ -54,12 +54,13 @@ func New() *cobra.Command {
 	}
 	client := func() sprites.Client { return sprites.Client{B: backend()} }
 
-	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(client), rmCmd(client))
+	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(client), rmCmd(client), baseCmd(backend, client))
 	return root
 }
 
 func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	var repo, base, prompt, agent string
+	var noBase bool
 	c := &cobra.Command{
 		Use:   "new <task>",
 		Short: "Create a Sprite for a task and start the agent in it",
@@ -95,6 +96,11 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 				envFile.WriteString("export GH_TOKEN=" + shell.Quote(gh) + "\n")
 			}
 
+			if base == "" && !noBase {
+				if base, err = latestBaseCheckpoint(ctx, sc, defaultBase); err != nil {
+					return err
+				}
+			}
 			if base != "" {
 				src, cp, ok := strings.Cut(base, ":")
 				if !ok || src == "" || cp == "" {
@@ -132,7 +138,8 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 		},
 	}
 	c.Flags().StringVar(&repo, "repo", "", "git URL to clone (required)")
-	c.Flags().StringVar(&base, "base", "", "fork from <sprite>:<checkpoint>")
+	c.Flags().StringVar(&base, "base", "", "fork from <sprite>:<checkpoint> (default: latest clicker-base checkpoint)")
+	c.Flags().BoolVar(&noBase, "no-base", false, "do not fork from clicker-base; create a fresh Sprite")
 	c.Flags().StringVar(&prompt, "prompt", "", "initial prompt for the agent")
 	c.Flags().StringVar(&agent, "agent", "claude", "agent to run")
 	_ = c.MarkFlagRequired("repo")
