@@ -57,3 +57,17 @@ that task's Sprite and then restarts the agent with `--remote-control`. Never ba
 Cleanup: removed the stale credentials from `spike`. Checkpoint `base-v1`
 still holds a dead refresh token plus an access token that expires about 8 h after
 login.
+
+## Phase 1 end-to-end (2026-12-16)
+
+`clicker new` with the 1Password service account (`op://clicker/claude/token`):
+- `new` took 9.5 s (create, bootstrap and `initial` checkpoint). `new --base <task>:initial` took 9.8 s.
+- Keep-awake: the initial `--prompt` fires `UserPromptSubmit`, so the busy marker and
+  lease held a detached Sprite awake for the whole 15.5 min run. After `Stop`, the lease
+  was released and the Sprite suspended within ~30–45 s, both for the fork and for the
+  long task.
+- Auth: `claude auth status` → `authMethod: oauth_token` (the subscription
+  setup-token). The "Claude API" banner label is cosmetic.
+- Fork quirk: a fork keeps the source's `~/work/<repo>` clones. Harmless, but forking
+  from a clean base checkpoint is preferable.
+- Claude auto-updates inside the Sprite ("Update installed · Restart to update").
