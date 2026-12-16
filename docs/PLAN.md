@@ -1,103 +1,123 @@
-# clicker — remote agent sessions on Fly.io Sprites
+# clicker — remote agent sessions on Fly.io Sprites 2
 
-Run Claude Code (and other CLI agents) inside a disposable Fly.io Sprite per task,
-interact with it like a local session, and keep this machine's compute and
+Run Claude Code (and other CLI agents) inside a disposable Sprites 2 Sprite per
+task, interact with it like a local session, and keep this machine's compute and
 environment untouched.
 
 ## Decisions
 
 | Topic | Choice |
 |---|---|
-| CLI language | Go (single binary) |
-| Claude auth | Subscription, via long-lived token from `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN` |
-| Sprite lifetime | One Sprite per task, created from a golden base |
-| Access paths | Terminal attach (tmux over TTY exec) **and** Claude Code Remote Control (phone/web) |
+| Platform | **Sprites 2** (API version `2026-12-01`; the old `sprite` CLI does not work with it) |
+| CLI language | Go, using `github.com/superfly/sprites-go` (>= v0.3.3) for control-plane calls |
+| Claude auth | Subscription, via long-lived token from `claude setup-token` |
+| Sprite lifetime | One Sprite per task, **forked from a golden base checkpoint** |
+| Access paths | Terminal attach (SSH → tmux) **and** Claude Code Remote Control (phone/web) |
+
+## Sprites 2 facts that shape the design
+
+- **SSH control plane:** `ssh <org>@sprites.dev sprite <cmd>` and an interactive
+  shell at `ssh <sprite>--default--<org>@sprites.dev`. SSH key is bound to the org
+  via a one-time browser code. → attach is plain SSH; no custom TTY client needed.
+- **Detached exec dies after 30 s** without reattach. → the agent must not be a
+  bare exec child; run it under a **Sprite service** (`sprite-env service register`)
+  that owns a tmux session.
+- **Sprites sleep when unused**; suspended processes resume on wake but do no work
+  while asleep. → a task Sprite runs **always-on** (auto-sleep off) while the
+  agent works, and re-enables auto-sleep when the agent goes idle (Stop hook).
+  Keep-awake leases (≤1 h, renewable) are the fallback.
+- **Checkpoints capture disk + services, not memory; forks copy disk** (fork depth
+  ≤8, many forks per checkpoint). → golden base = a checkpoint; each task = a fork.
+- **Custom images** (`sprite create <name> <image:tag>`, linux/amd64, pinned tag)
+  are an alternative base if checkpoints prove awkward.
+- **Strict egress policy** per Sprite (adding first rules cold-restarts it);
+  forks inherit the policy at fork time.
+- **Connectors** keep credentials in the Sprites gateway so the Sprite never holds
+  the token. Check whether they cover GitHub/Anthropic; otherwise inject env.
+- **Scoped tokens** with TTL for clicker's own API access.
+- Limits: iad region only, default 10 running Sprites / 10 creates per minute,
+  default size 8 CPU / 8 GB / 100 GB. Billing is per second while awake.
 
 ## Architecture
 
 ```
-laptop: clicker ──(Sprites API / sprite CLI, TTY exec)──▶ Sprite <task>
-                                                          ├─ tmux session "agent"
-                                                          │   └─ claude --dangerously-skip-permissions
-                                                          │      (Remote Control enabled)
-                                                          ├─ /work/<repo>   git clone
-                                                          ├─ env: CLAUDE_CODE_OAUTH_TOKEN, GH_TOKEN
-                                                          ├─ hooks: Stop/Notification → push notify
-                                                          └─ checkpoints = whole-VM undo
+laptop: clicker ──(sprites-go API)──▶ fork base checkpoint → Sprite <task>
+        clicker attach ──ssh──────▶  <task>--default--<org>@sprites.dev → tmux attach
+                                     Sprite <task>
+                                     ├─ service "agent": tmux session running
+                                     │   claude --dangerously-skip-permissions
+                                     │   (Remote Control enabled)
+                                     ├─ /work/<repo>   git clone
+                                     ├─ creds: connectors, else env (CLAUDE_CODE_OAUTH_TOKEN, GH_TOKEN)
+                                     ├─ hooks: Stop/Notification → push notify + allow sleep
+                                     ├─ egress policy: GitHub, Anthropic, package registries
+                                     └─ checkpoints = whole-VM undo
 ```
 
-- **Attach:** `clicker attach <task>` = TTY exec of `tmux attach -t agent`. Detach
-  leaves the agent running; reattach from anywhere.
-- **Remote Control:** agent launched with Remote Control on, so the same session is
-  reachable from claude.ai / the mobile app.
-- **Freedom vs. blast radius:** permissions are skipped inside the Sprite. Containment
-  comes from: initial checkpoint, fine-grained GitHub PAT scoped to the task's
-  repos, subscription token only (no other local credentials), Sprite network
-  egress policy.
-- **Output:** agent pushes a branch / opens a PR. Dev servers via Sprite URL or proxy.
+- **Freedom vs. blast radius:** permissions are skipped inside the Sprite.
+  Containment: per-task fork, initial checkpoint, fine-grained GitHub PAT scoped to
+  the task's repos, subscription token only, strict egress policy.
+- **Output:** agent pushes a branch / opens a PR. Dev servers via per-service URLs.
 - **Config sync:** curated subset of `~/.claude` (CLAUDE.md, skills, settings,
-  plugin list). Never credentials, `.env*`, or history.
+  plugin list) baked into the base. Never credentials, `.env*`, or history.
 - **Multi-harness:** an agent profile per tool (claude, codex, gemini, opencode):
-  install cmd, auth env vars, launch cmd, config paths.
+  install cmd, auth, launch cmd, config paths.
 
 ## CLI surface (target)
 
 ```
 clicker new <task> --repo <url> [--agent claude] [--base <checkpoint>]
-clicker attach <task>
+clicker attach <task>          # ssh + tmux attach
 clicker ls
-clicker logs <task>
+clicker logs <task>            # service logs
 clicker checkpoint <task> [name] | restore <task> <checkpoint>
 clicker stop <task> | rm <task>
-clicker sync-config [<task>|--base]
-clicker base build            # (re)build the golden base
+clicker base build | base sync-config
 ```
 
 ## Code layout (proposed)
 
 ```
 cmd/clicker/            main, cobra commands
-internal/sprites/       client: create/destroy/exec(TTY)/checkpoint/policy
-internal/agent/         profiles (claude, codex, …) + launch logic
-internal/bootstrap/     embedded bootstrap.sh run inside the Sprite
-internal/secrets/       resolve tokens from local keychain/env, inject as env
-internal/configsync/    package curated ~/.claude subset into a tarball
+internal/sprites/       wrapper over sprites-go: fork/create/delete/exec/service/checkpoint/policy
+internal/agent/         profiles (claude, codex, …) + service definition
+internal/bootstrap/     embedded scripts run inside the Sprite
+internal/secrets/       resolve tokens locally, deliver via connector or env
+internal/configsync/    curated ~/.claude subset → tarball
 ```
-
-Prefer the official Sprites Go SDK if it supports TTY exec and checkpoints;
-otherwise shell out to the `sprite` CLI behind the `internal/sprites` interface.
 
 ## Phases
 
-### 0. Spike (manual, no code)
-Validate assumptions with the `sprite` CLI:
-1. Claude Code preinstalled? Version?
-2. `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` authenticates headlessly.
-3. **Detached tmux survives**: does the Sprite hibernate and freeze the agent when
-   nobody is attached? If yes → design keep-alive or wake-on-attach.
-4. TTY attach: latency, resize, copy/paste, Ctrl keys.
-5. Remote Control works from inside the Sprite (exact flag/command).
-6. Checkpoint create/restore timing; can a new Sprite start from another's checkpoint?
-7. Network policy: can we allowlist GitHub, Anthropic, package registries?
+### 0. Spike (manual, via SSH; no code)
+1. Org on Sprites 2; SSH key bound; `sprite create spike` works.
+2. Is Claude Code in the base image? If not, install and note time.
+3. `claude setup-token` token authenticates headlessly in the Sprite.
+4. Agent in tmux under a **service** survives SSH disconnect.
+5. Always-on toggle and auto-sleep re-enable: exact command/API.
+6. SSH attach: latency, resize, copy/paste, Ctrl keys.
+7. Remote Control works from inside the Sprite (exact flag/command).
+8. Checkpoint → fork timing; does a fork keep the service definition?
+9. Egress policy allowlist for GitHub, Anthropic, npm/PyPI/Go proxy.
+10. Connectors: can they supply GitHub and Claude credentials?
 
 Findings go in `docs/spike.md`; adjust this plan.
 
 ### 1. MVP CLI
-`new`, `attach`, `ls`, `rm` with embedded bootstrap (toolchains, git identity,
-clone, secrets, tmux + agent launch) and an initial checkpoint.
+`new` (fork base → clone → start agent service → checkpoint), `attach`, `ls`, `rm`.
 
 ### 2. Golden base
-Prebuilt base with usual toolchains and synced config so `new` takes seconds.
-`base build`, `sync-config`.
+`base build` (toolchains, agents, synced config, egress policy → checkpoint) and
+`base sync-config`.
 
 ### 3. Multi-harness
 Agent profiles + `--agent`.
 
 ### 4. Polish
-Idle/question push notifications via hooks, `logs`, `checkpoint`/`restore`,
-auto-hibernate/destroy policies for cost, egress policy defaults.
+Idle/question push notifications, auto-sleep handoff, `logs`, `checkpoint`/
+`restore`, spend limits, cleanup of finished tasks.
 
 ## Open risks
-- Hibernation vs. long-running detached agents (spike item 3).
-- Subscription token usage terms/limits for many concurrent sessions.
-- Secret handling: tokens live in Sprite env; Sprites are destroyed per task.
+- Always-on cost if an agent stalls without firing Stop; needs a max-awake guard.
+- Subscription token limits across concurrent sessions.
+- iad-only region, no SOC 2 / EU DPA yet.
+- Some sprites-go methods return 409 on Sprites 2 (file ops); use exec instead.
