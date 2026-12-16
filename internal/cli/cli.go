@@ -1,0 +1,218 @@
+// Package cli implements the clicker commands.
+package cli
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"github.com/codegoalie/clicker/internal/bootstrap"
+	"github.com/codegoalie/clicker/internal/secrets"
+	"github.com/codegoalie/clicker/internal/shell"
+	"github.com/codegoalie/clicker/internal/sprites"
+)
+
+const (
+	defaultOrg       = "your-org"
+	defaultClaudeRef = "op://clicker/claude/token"
+	label            = "clicker"
+)
+
+var secretRe = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]+`)
+
+// redactWriter redacts known secret patterns from remote output.
+type redactWriter struct{ w io.Writer }
+
+func (r redactWriter) Write(p []byte) (int, error) {
+	_, err := r.w.Write(secretRe.ReplaceAll(p, []byte("[REDACTED]")))
+	return len(p), err
+}
+
+// New builds the root command.
+func New() *cobra.Command {
+	var org string
+	root := &cobra.Command{Use: "clicker", Short: "Run coding agents in per-task Sprites", SilenceUsage: true}
+	root.PersistentFlags().StringVar(&org, "org", "", "Sprites org (env CLICKER_ORG, default your-org)")
+
+	backend := func() sprites.Backend {
+		if org == "" {
+			org = os.Getenv("CLICKER_ORG")
+		}
+		if org == "" {
+			org = defaultOrg
+		}
+		return sprites.SSH{Org: org}
+	}
+	client := func() sprites.Client { return sprites.Client{B: backend()} }
+
+	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(client), rmCmd(client))
+	return root
+}
+
+func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
+	var repo, base, prompt, agent string
+	c := &cobra.Command{
+		Use:   "new <task>",
+		Short: "Create a Sprite for a task and start the agent in it",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			task := args[0]
+			if err := ValidateTask(task); err != nil {
+				return err
+			}
+			if agent != "claude" {
+				return fmt.Errorf("unsupported agent %q (only claude)", agent)
+			}
+			repoName, err := RepoName(repo)
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			sc, b := client(), backend()
+
+			// Read secrets first so we fail before creating anything.
+			claudeRef := envOr("CLICKER_CLAUDE_TOKEN_REF", defaultClaudeRef)
+			claudeTok, err := secrets.Read(claudeRef)
+			if err != nil {
+				return err
+			}
+			var envFile strings.Builder
+			envFile.WriteString("export CLAUDE_CODE_OAUTH_TOKEN=" + shell.Quote(claudeTok) + "\n")
+			if ref := os.Getenv("CLICKER_GH_TOKEN_REF"); ref != "" {
+				gh, err := secrets.Read(ref)
+				if err != nil {
+					return err
+				}
+				envFile.WriteString("export GH_TOKEN=" + shell.Quote(gh) + "\n")
+			}
+
+			if base != "" {
+				src, cp, ok := strings.Cut(base, ":")
+				if !ok || src == "" || cp == "" {
+					return fmt.Errorf("--base must be <sprite>:<checkpoint>")
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "forking %s@%s -> %s\n", src, cp, task)
+				if err := sc.Fork(ctx, src, cp, task); err != nil {
+					return err
+				}
+				if err := sc.AddLabel(ctx, task, label); err != nil {
+					return err
+				}
+			} else {
+				fmt.Fprintf(cmd.ErrOrStderr(), "creating %s\n", task)
+				if err := sc.Create(ctx, task, label); err != nil {
+					return err
+				}
+			}
+
+			out := redactWriter{cmd.ErrOrStderr()}
+			const writeEnv = `umask 077; mkdir -p ~/.config/clicker && cat > ~/.config/clicker/env`
+			if err := b.Guest(ctx, task, writeEnv, strings.NewReader(envFile.String()), out, out); err != nil {
+				return fmt.Errorf("writing env file: %w", err)
+			}
+			fmt.Fprintln(cmd.ErrOrStderr(), "bootstrapping")
+			script := bootstrap.Script(bootstrap.Params{RepoURL: repo, RepoName: repoName, Prompt: prompt})
+			if err := b.Guest(ctx, task, "bash -s", strings.NewReader(script), out, out); err != nil {
+				return fmt.Errorf("bootstrap failed: %w", err)
+			}
+			if err := sc.Checkpoint(ctx, task, "initial"); err != nil {
+				return fmt.Errorf("checkpoint: %w", err)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "ready: clicker attach %s\n", task)
+			return nil
+		},
+	}
+	c.Flags().StringVar(&repo, "repo", "", "git URL to clone (required)")
+	c.Flags().StringVar(&base, "base", "", "fork from <sprite>:<checkpoint>")
+	c.Flags().StringVar(&prompt, "prompt", "", "initial prompt for the agent")
+	c.Flags().StringVar(&agent, "agent", "claude", "agent to run")
+	_ = c.MarkFlagRequired("repo")
+	return c
+}
+
+func attachCmd(backend func() sprites.Backend) *cobra.Command {
+	return &cobra.Command{
+		Use:   "attach <task>",
+		Short: "Attach to the agent's tmux session",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := ValidateTask(args[0]); err != nil {
+				return err
+			}
+			// Start the session first if it is gone (e.g. claude exited), then attach.
+			remote := bootstrap.EnsureAgent + ` && exec tmux attach -t agent`
+			argv := backend().AttachArgs(args[0], remote)
+			bin, err := exec.LookPath(argv[0])
+			if err != nil {
+				return err
+			}
+			return syscall.Exec(bin, argv, os.Environ())
+		},
+	}
+}
+
+func lsCmd(client func() sprites.Client) *cobra.Command {
+	return &cobra.Command{
+		Use:   "ls",
+		Short: "List clicker Sprites",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			list, err := client().List(cmd.Context())
+			if err != nil {
+				return err
+			}
+			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 8, 2, ' ', 0)
+			fmt.Fprintln(tw, "NAME\tSTATUS")
+			for _, s := range list {
+				if s.HasLabel(label) {
+					fmt.Fprintf(tw, "%s\t%s\n", s.Name, s.Status)
+				}
+			}
+			return tw.Flush()
+		},
+	}
+}
+
+func rmCmd(client func() sprites.Client) *cobra.Command {
+	var yes bool
+	c := &cobra.Command{
+		Use:   "rm <task>",
+		Short: "Delete a task's Sprite",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := ValidateTask(args[0]); err != nil {
+				return err
+			}
+			if !yes {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Delete sprite %s? [y/N] ", args[0])
+				ans, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+				if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" {
+					return fmt.Errorf("aborted")
+				}
+			}
+			if err := client().Delete(context.Background(), args[0]); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "deleted %s\n", args[0])
+			return nil
+		},
+	}
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "skip confirmation")
+	return c
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
