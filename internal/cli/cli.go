@@ -3,6 +3,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -24,16 +25,26 @@ import (
 const (
 	defaultOrg       = "your-org"
 	defaultClaudeRef = "op://clicker/claude/token"
+	defaultNtfyRef   = "op://clicker/ntfy/url"
 	label            = "clicker"
 )
 
-var secretRe = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]+`)
+var secretRe = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]+|https://ntfy\.sh/[A-Za-z0-9_-]+`)
 
-// redactWriter redacts known secret patterns from remote output.
-type redactWriter struct{ w io.Writer }
+// redactWriter redacts known secret patterns, and any extra literal values, from remote output.
+type redactWriter struct {
+	w     io.Writer
+	extra []string
+}
 
 func (r redactWriter) Write(p []byte) (int, error) {
-	_, err := r.w.Write(secretRe.ReplaceAll(p, []byte("[REDACTED]")))
+	p = secretRe.ReplaceAll(p, []byte("[REDACTED]"))
+	for _, x := range r.extra {
+		if x != "" {
+			p = bytes.ReplaceAll(p, []byte(x), []byte("[REDACTED]"))
+		}
+	}
+	_, err := r.w.Write(p)
 	return len(p), err
 }
 
@@ -54,7 +65,7 @@ func New() *cobra.Command {
 	}
 	client := func() sprites.Client { return sprites.Client{B: backend()} }
 
-	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(client), rmCmd(client), baseCmd(backend, client))
+	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(client), rmCmd(client), notifyCmd(backend), baseCmd(backend, client))
 	return root
 }
 
@@ -96,6 +107,29 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 				envFile.WriteString("export GH_TOKEN=" + shell.Quote(gh) + "\n")
 			}
 
+			var redact []string
+			ntfyRef, ntfyExplicit := os.LookupEnv("CLICKER_NTFY_REF")
+			if ntfyRef == "" {
+				ntfyRef, ntfyExplicit = defaultNtfyRef, false
+			}
+			if url, err := secrets.Read(ntfyRef); err != nil {
+				if ntfyExplicit {
+					return err
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "notifications disabled: %v\n", err)
+			} else {
+				redact = append(redact, url)
+				envFile.WriteString("export NTFY_URL=" + shell.Quote(url) + "\n")
+				if ref := os.Getenv("CLICKER_NTFY_TOKEN_REF"); ref != "" {
+					tok, err := secrets.Read(ref)
+					if err != nil {
+						return err
+					}
+					redact = append(redact, tok)
+					envFile.WriteString("export NTFY_TOKEN=" + shell.Quote(tok) + "\n")
+				}
+			}
+
 			if base == "" && !noBase {
 				if base, err = latestBaseCheckpoint(ctx, sc, defaultBase); err != nil {
 					return err
@@ -120,7 +154,7 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 				}
 			}
 
-			out := redactWriter{cmd.ErrOrStderr()}
+			out := redactWriter{w: cmd.ErrOrStderr(), extra: redact}
 			const writeEnv = `umask 077; mkdir -p ~/.config/clicker && cat > ~/.config/clicker/env`
 			if err := b.Guest(ctx, task, writeEnv, strings.NewReader(envFile.String()), out, out); err != nil {
 				return fmt.Errorf("writing env file: %w", err)
@@ -239,4 +273,26 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+func notifyCmd(backend func() sprites.Backend) *cobra.Command {
+	c := &cobra.Command{Use: "notify", Short: "Notification helpers"}
+	c.AddCommand(&cobra.Command{
+		Use:   "test <task>",
+		Short: "Send a test push notification from a task's Sprite",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := ValidateTask(args[0]); err != nil {
+				return err
+			}
+			out := redactWriter{w: cmd.ErrOrStderr()}
+			const run = `CLICKER_NOTIFY_SYNC=1 bash ~/.config/clicker/notify.sh test </dev/null`
+			if err := backend().Guest(cmd.Context(), args[0], run, nil, out, out); err != nil {
+				return fmt.Errorf("notification test failed (is NTFY_URL set in the task's env?): %w", err)
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), "notification sent")
+			return nil
+		},
+	})
+	return c
 }

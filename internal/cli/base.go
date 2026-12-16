@@ -48,7 +48,7 @@ func baseCmd(backend func() sprites.Backend, client func() sprites.Client) *cobr
 			} else {
 				sc.Start(ctx, name)
 			}
-			out := redactWriter{cmd.ErrOrStderr()}
+			out := redactWriter{w: cmd.ErrOrStderr()}
 			if err := syncConfig(ctx, b, name, out); err != nil {
 				return err
 			}
@@ -76,7 +76,7 @@ func baseCmd(backend func() sprites.Backend, client func() sprites.Client) *cobr
 				return fmt.Errorf("base %s not found; run `clicker base build`", name)
 			}
 			sc.Start(ctx, name)
-			out := redactWriter{cmd.ErrOrStderr()}
+			out := redactWriter{w: cmd.ErrOrStderr()}
 			if err := syncConfig(ctx, b, name, out); err != nil {
 				return err
 			}
