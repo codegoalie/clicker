@@ -33,10 +33,10 @@ as-is.
 
 ### Point clicker at the item
 
-If you moved the item to a `clicker` vault:
+The token item lives in the dedicated `clicker` vault. To use a different item:
 
 ```sh
-export CLICKER_CLAUDE_TOKEN_REF='op://clicker/claude/token'
+export CLICKER_CLAUDE_TOKEN_REF='op://<vault>/<item>/<field>'
 ```
 
 (The default is `op://clicker/claude/token`.) For private repos, also
