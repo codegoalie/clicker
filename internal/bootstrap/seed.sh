@@ -1,5 +1,5 @@
 # Shared by bootstrap.sh and base.sh: seed Claude first-run config and the
-# keep-awake hooks. Optional $REPO_DIR marks that directory as trusted.
+# keep-awake and notification hooks. Optional $REPO_DIR marks that directory as trusted.
 seed_claude_config() {
 REPO_DIR="${REPO_DIR:-}" python3 - <<'PY'
 import json, os
@@ -32,13 +32,16 @@ d["skipDangerousModePermissionPrompt"] = True
 hooks = d.setdefault("hooks", {})
 want = {
     "UserPromptSubmit": "mkdir -p ~/.config/clicker && touch ~/.config/clicker/busy",
-    "Stop": "rm -f ~/.config/clicker/busy",
-    "Notification": "rm -f ~/.config/clicker/busy",
+    "Stop": ["rm -f ~/.config/clicker/busy", "bash ~/.config/clicker/notify.sh"],
+    "Notification": ["rm -f ~/.config/clicker/busy", "bash ~/.config/clicker/notify.sh"],
 }
-for ev, cmd in want.items():
+for ev, cmds in want.items():
+    if isinstance(cmds, str):
+        cmds = [cmds]
     groups = hooks.setdefault(ev, [])
-    if not any(h.get("command") == cmd for g in groups for h in g.get("hooks", [])):
-        groups.append({"hooks": [{"type": "command", "command": cmd}]})
+    for cmd in cmds:
+        if not any(h.get("command") == cmd for g in groups for h in g.get("hooks", [])):
+            groups.append({"hooks": [{"type": "command", "command": cmd}]})
 save(p, d)
 PY
 }

@@ -13,12 +13,13 @@ import (
 
 func TestFilterSettings(t *testing.T) {
 	in := map[string]any{
-		"outputStyle":    "x",
-		"permissions":    map[string]any{"allow": []any{"Bash"}},
-		"hooks":          map[string]any{},
-		"autoMode":       true,
-		"enabledPlugins": map[string]any{"a@b": true},
-		"statusLine":     map[string]any{"type": "command", "command": "bash /home/me/.claude/statusline-command.sh"},
+		"outputStyle":           "x",
+		"permissions":           map[string]any{"allow": []any{"Bash"}},
+		"hooks":                 map[string]any{},
+		"autoMode":              true,
+		"enabledPlugins":        map[string]any{"a@b": true},
+		"agentPushNotifEnabled": true,
+		"statusLine":            map[string]any{"type": "command", "command": "bash /home/me/.claude/statusline-command.sh"},
 	}
 	out := FilterSettings(in, "/home/me")
 	var keys []string
@@ -26,7 +27,7 @@ func TestFilterSettings(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if want := []string{"enabledPlugins", "outputStyle", "statusLine"}; !reflect.DeepEqual(keys, want) {
+	if want := []string{"agentPushNotifEnabled", "enabledPlugins", "outputStyle", "statusLine"}; !reflect.DeepEqual(keys, want) {
 		t.Fatalf("keys %v", keys)
 	}
 	if got := out["statusLine"].(map[string]any)["command"]; got != "bash /home/sprite/.claude/statusline-command.sh" {

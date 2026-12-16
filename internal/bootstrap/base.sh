@@ -18,6 +18,7 @@ if ! command -v ast-grep >/dev/null 2>&1; then
 fi
 
 seed_claude_config
+install_notify
 
 # Plugins named in the synced settings. Failures are warnings.
 SYNC="$HOME/.claude/settings.sync.json"

@@ -18,6 +18,7 @@ if [ ! -d "$REPO_DIR/.git" ]; then git clone "$REPO_URL" "$REPO_DIR"; fi
 
 # b/c. seed claude config and keep-awake hooks (seed.sh is prepended)
 REPO_DIR="$REPO_DIR" seed_claude_config
+install_notify
 
 # prompt (stored in a file, never interpolated into shell)
 rm -f "$CFG/prompt" "$CFG/prompt.used"

@@ -22,7 +22,7 @@ var MergeScript string
 // settingsKeys is the allowlist of settings.json keys that are synced.
 var settingsKeys = []string{
 	"outputStyle", "alwaysThinkingEnabled", "includeCoAuthoredBy",
-	"enabledPlugins", "extraKnownMarketplaces", "statusLine",
+	"agentPushNotifEnabled", "enabledPlugins", "extraKnownMarketplaces", "statusLine",
 }
 
 // FilterSettings keeps only allowlisted keys and rewrites the local home dir
