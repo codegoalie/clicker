@@ -192,6 +192,23 @@ func rmCmd(client func() sprites.Client) *cobra.Command {
 			if err := ValidateTask(args[0]); err != nil {
 				return err
 			}
+			list, err := client().List(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var target *sprites.Sprite
+			for i := range list {
+				if list[i].Name == args[0] {
+					target = &list[i]
+					break
+				}
+			}
+			if target == nil {
+				return fmt.Errorf("sprite %s not found", args[0])
+			}
+			if !target.HasLabel(label) {
+				return fmt.Errorf("sprite %s is not managed by clicker (missing label %q)", args[0], label)
+			}
 			if !yes {
 				fmt.Fprintf(cmd.ErrOrStderr(), "Delete sprite %s? [y/N] ", args[0])
 				ans, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
