@@ -123,4 +123,11 @@ task then carry a `Click:` header, so tapping one opens the session.
 - **Dialogs.** After the `agent` tmux session is created (by the service or by
   `clicker attach`), a helper sends Escape for ~90s whenever the pane shows
   `enter to confirm · esc to close` (one-time version dialogs).
+- **Auto-reconnect.** If the Sprite sleeps past the grace period, claude.ai archives
+  the session and the pane shows `Remote Control disconnected`. `agent.sh` notices
+  (newest status line in the pane scrollback is a disconnect or `/rc failed`) and,
+  when claude is idle and nobody is attached to tmux, types `/remote-control` and
+  confirms the `Enable Remote Control` dialog, then refreshes `remote-url`. At most
+  one attempt per minute, giving up after 5 failures until the agent restarts. It
+  also re-checks right after the wake link fires.
 - `clicker ls` shows a REMOTE column (`-` for non-running Sprites, which are not woken).
