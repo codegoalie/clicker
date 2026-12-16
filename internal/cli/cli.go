@@ -65,13 +65,13 @@ func New() *cobra.Command {
 	}
 	client := func() sprites.Client { return sprites.Client{B: backend()} }
 
-	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(client), rmCmd(client), notifyCmd(backend), baseCmd(backend, client))
+	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(backend, client), rmCmd(client), notifyCmd(backend), remoteCmd(backend), baseCmd(backend, client))
 	return root
 }
 
 func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	var repo, base, prompt, agent string
-	var noBase bool
+	var noBase, remote bool
 	c := &cobra.Command{
 		Use:   "new <task>",
 		Short: "Create a Sprite for a task and start the agent in it",
@@ -90,6 +90,7 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 			}
 			ctx := cmd.Context()
 			sc, b := client(), backend()
+			forkedFromTask := false
 
 			// Read secrets first so we fail before creating anything.
 			claudeRef := envOr("CLICKER_CLAUDE_TOKEN_REF", defaultClaudeRef)
@@ -147,6 +148,7 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 				if err := sc.AddLabel(ctx, task, label); err != nil {
 					return err
 				}
+				forkedFromTask = src != defaultBase
 			} else {
 				fmt.Fprintf(cmd.ErrOrStderr(), "creating %s\n", task)
 				if err := sc.Create(ctx, task, label); err != nil {
@@ -159,6 +161,14 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 			if err := b.Guest(ctx, task, writeEnv, strings.NewReader(envFile.String()), out, out); err != nil {
 				return fmt.Errorf("writing env file: %w", err)
 			}
+			if forkedFromTask {
+				// OAuth refresh tokens rotate, so a forked login would break both copies.
+				const strip = `rm -f ~/.claude/.credentials.json ~/.config/clicker/remote ~/.config/clicker/remote-url`
+				if err := b.Guest(ctx, task, strip, nil, out, out); err != nil {
+					return fmt.Errorf("removing inherited login: %w", err)
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: removed the Claude login inherited from %s; run `clicker remote %s` to log in again\n", base, task)
+			}
 			fmt.Fprintln(cmd.ErrOrStderr(), "bootstrapping")
 			script := bootstrap.Script(bootstrap.Params{RepoURL: repo, RepoName: repoName, Prompt: prompt})
 			if err := b.Guest(ctx, task, "bash -s", strings.NewReader(script), out, out); err != nil {
@@ -168,6 +178,9 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 				return fmt.Errorf("checkpoint: %w", err)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "ready: clicker attach %s\n", task)
+			if remote {
+				return remoteOn(cmd, b, task, true)
+			}
 			return nil
 		},
 	}
@@ -175,6 +188,7 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 	c.Flags().StringVar(&base, "base", "", "fork from <sprite>:<checkpoint> (default: latest clicker-base checkpoint)")
 	c.Flags().BoolVar(&noBase, "no-base", false, "do not fork from clicker-base; create a fresh Sprite")
 	c.Flags().StringVar(&prompt, "prompt", "", "initial prompt for the agent")
+	c.Flags().BoolVar(&remote, "remote", false, "enable Claude Code Remote Control (interactive login)")
 	c.Flags().StringVar(&agent, "agent", "claude", "agent to run")
 	_ = c.MarkFlagRequired("repo")
 	return c
@@ -201,7 +215,7 @@ func attachCmd(backend func() sprites.Backend) *cobra.Command {
 	}
 }
 
-func lsCmd(client func() sprites.Client) *cobra.Command {
+func lsCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	return &cobra.Command{
 		Use:   "ls",
 		Short: "List clicker Sprites",
@@ -212,11 +226,20 @@ func lsCmd(client func() sprites.Client) *cobra.Command {
 				return err
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 8, 2, ' ', 0)
-			fmt.Fprintln(tw, "NAME\tSTATUS")
+			fmt.Fprintln(tw, "NAME\tSTATUS\tREMOTE")
 			for _, s := range list {
-				if s.HasLabel(label) {
-					fmt.Fprintf(tw, "%s\t%s\n", s.Name, s.Status)
+				if !s.HasLabel(label) {
+					continue
 				}
+				// Only ask running Sprites so sleeping ones are not woken.
+				rc := "-"
+				if s.Status == "running" {
+					rc = "no"
+					if backend().Guest(cmd.Context(), s.Name, `test -e ~/.config/clicker/remote`, nil, io.Discard, io.Discard) == nil {
+						rc = "yes"
+					}
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\n", s.Name, s.Status, rc)
 			}
 			return tw.Flush()
 		},
