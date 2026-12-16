@@ -102,8 +102,10 @@ func (c Checkpoint) Name(sprite string) string {
 	return strings.TrimPrefix(n, sprite+"-")
 }
 
-// Checkpoints lists the checkpoints of a sprite.
+// Checkpoints wakes the sprite, then lists its checkpoints. Sprites 2 returns
+// internal_error for `checkpoint list` on a suspended sprite, so start first.
 func (c Client) Checkpoints(ctx context.Context, name string) ([]Checkpoint, error) {
+	c.Start(ctx, name)
 	lines, err := c.B.Control(ctx, "checkpoint list "+shell.Quote(name))
 	if err != nil {
 		return nil, err
