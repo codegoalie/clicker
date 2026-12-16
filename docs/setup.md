@@ -103,4 +103,24 @@ task then carry a `Click:` header, so tapping one opens the session.
   (`--continue`); the initial prompt is only used once.
 - Forking a task (`--base <task>:<cp>`) strips the inherited login and remote
   flags; run `clicker remote` on the fork.
+- `clicker remote` on an existing task also re-installs the current `agent.sh`,
+  `notify.sh` and wake service (idempotent), so old tasks pick up changes.
+- **Grace period.** A Sprite suspends ~30s after its last connection, which takes
+  claude offline and lets claude.ai archive the session. With Remote Control on,
+  `agent.sh` holds a keep-awake lease while claude is busy and for
+  `CLICKER_REMOTE_GRACE_MIN` minutes (default 30, set in the env file; applies on
+  the next agent restart) after the last activity or the last wake. Without
+  Remote Control the behaviour is unchanged (awake only while busy).
+- **Wake link.** A small `wake` HTTP service (port 8099, `~/.config/clicker/wake.py`)
+  is made public by `clicker remote` (`sprite update --public-service wake`) and
+  made private again by `--off`. `GET https://wake--<task>--default--<org>.sprites.app/w/<key>`
+  wakes the Sprite, starts a grace period and redirects to the session URL;
+  anything else is a bare 404. The random per-task key (`~/.config/clicker/wake-key`,
+  mode 600) is the only thing gating the public URL, so treat the full link as a
+  secret: the CLI never prints the key, and the link is stored in `wake-url`.
+  ntfy pushes use it as their `Click:` target (falling back to the session URL).
+  Forks strip the key and link and keep the service private.
+- **Dialogs.** After the `agent` tmux session is created (by the service or by
+  `clicker attach`), a helper sends Escape for ~90s whenever the pane shows
+  `enter to confirm · esc to close` (one-time version dialogs).
 - `clicker ls` shows a REMOTE column (`-` for non-running Sprites, which are not woken).

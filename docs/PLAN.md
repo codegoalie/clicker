@@ -114,7 +114,7 @@ Findings go in `docs/spike.md`; adjust this plan.
 Agent profiles + `--agent`.
 
 ### 4. Polish
-Push notifications via ntfy (done), Remote Control per task (done), auto-sleep handoff, `logs`, `checkpoint`/
+Push notifications via ntfy (done), Remote Control per task (done) with keep-awake grace period, keyed public wake link and startup-dialog dismissal (done), auto-sleep handoff, `logs`, `checkpoint`/
 `restore`, spend limits, cleanup of finished tasks.
 
 ## Open risks
