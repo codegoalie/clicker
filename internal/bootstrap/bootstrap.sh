@@ -36,8 +36,9 @@ if [ -e "$CFG/remote" ]; then
   unset CLAUDE_CODE_OAUTH_TOKEN
   args+=(--remote-control "$(hostname)")
 fi
+proj="$HOME/.claude/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')"
 if [ -e "$CFG/started" ]; then
-  args+=(--continue)
+  if compgen -G "$proj/*.jsonl" >/dev/null; then args+=(--continue); fi
 else
   touch "$CFG/started"
   if [ -s "$CFG/prompt" ]; then
