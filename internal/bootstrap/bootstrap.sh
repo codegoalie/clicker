@@ -21,20 +21,32 @@ REPO_DIR="$REPO_DIR" seed_claude_config
 install_notify
 
 # prompt (stored in a file, never interpolated into shell)
-rm -f "$CFG/prompt" "$CFG/prompt.used"
+rm -f "$CFG/prompt" "$CFG/prompt.used" "$CFG/started"
 if [ -n "$PROMPT" ]; then printf '%s' "$PROMPT" > "$CFG/prompt"; fi
 
 # d. agent service script
 cat > "$CFG/run-claude.sh" <<'RUN'
 #!/bin/bash
-# Runs inside tmux. The initial prompt is used once.
+# Runs inside tmux. The initial prompt is used once; later starts resume the
+# latest conversation. Remote Control needs a claude.ai login, not the setup-token.
+CFG="$HOME/.config/clicker"
 cd "$CLICKER_REPO_DIR"
-if [ -s "$HOME/.config/clicker/prompt" ]; then
-  p="$(cat "$HOME/.config/clicker/prompt")"
-  mv "$HOME/.config/clicker/prompt" "$HOME/.config/clicker/prompt.used"
-  exec claude --dangerously-skip-permissions "$p"
+args=(--dangerously-skip-permissions)
+if [ -e "$CFG/remote" ]; then
+  unset CLAUDE_CODE_OAUTH_TOKEN
+  args+=(--remote-control "$(hostname)")
 fi
-exec claude --dangerously-skip-permissions
+if [ -e "$CFG/started" ]; then
+  args+=(--continue)
+else
+  touch "$CFG/started"
+  if [ -s "$CFG/prompt" ]; then
+    p="$(cat "$CFG/prompt")"
+    mv "$CFG/prompt" "$CFG/prompt.used"
+    exec claude "${args[@]}" "$p"
+  fi
+fi
+exec claude "${args[@]}"
 RUN
 cat > "$CFG/agent.sh" <<'AGENT'
 #!/bin/bash
