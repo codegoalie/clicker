@@ -22,6 +22,10 @@ func StripSpace(s string) string {
 func Read(ref string) (string, error) {
 	out, err := exec.Command("op", "read", ref).Output()
 	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			// Stderr carries op's diagnostics; it never contains the secret value.
+			return "", fmt.Errorf("op read %s failed: %w: %s", ref, err, strings.TrimSpace(string(ee.Stderr)))
+		}
 		return "", fmt.Errorf("op read %s failed: %w", ref, err)
 	}
 	v := StripSpace(string(out))
