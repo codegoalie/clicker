@@ -66,9 +66,11 @@ fi
 send() {
   local args=(-fsS -m 5 -H "Title: $title" -H "Priority: $prio" -H "Tags: $tags")
   [ -z "${NTFY_TOKEN:-}" ] || args+=(-H "Authorization: Bearer $NTFY_TOKEN")
-  # Tapping the push opens the Remote Control session when one is active.
+  # Tapping the push opens the wake link (which wakes the Sprite, then redirects
+  # to the Remote Control session), else the session itself.
   local url
-  url="$(cat "$HOME/.config/clicker/remote-url" 2>/dev/null)"
+  url="$(cat "$HOME/.config/clicker/wake-url" 2>/dev/null)"
+  [ -n "$url" ] || url="$(cat "$HOME/.config/clicker/remote-url" 2>/dev/null)"
   [ -z "$url" ] || args+=(-H "Click: $url")
   printf '%s' "$body" | curl "${args[@]}" --data-binary @- "$NTFY_URL"
 }

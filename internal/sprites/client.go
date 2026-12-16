@@ -64,6 +64,15 @@ func (c Client) Checkpoint(ctx context.Context, name, cp string) error {
 	return c.run(ctx, "checkpoint %s %s", name, cp)
 }
 
+// SetServicePublic makes a service URL public (anyone with the link) or private.
+func (c Client) SetServicePublic(ctx context.Context, name, service string, public bool) error {
+	flag := "--private-service"
+	if public {
+		flag = "--public-service"
+	}
+	return c.run(ctx, "sprite update %s "+flag+" %s", name, service)
+}
+
 func (c Client) Delete(ctx context.Context, name string) error {
 	return c.run(ctx, "sprite delete %s", name)
 }

@@ -23,7 +23,9 @@ var remoteURLRe = regexp.MustCompile(`https://claude\.ai/code/session_[A-Za-z0-9
 const (
 	// Remote Control needs a full claude.ai login, so the setup-token env var must be unset.
 	claudeNoToken = `env -u CLAUDE_CODE_OAUTH_TOKEN claude`
-	restartAgent  = `tmux kill-session -t agent 2>/dev/null; ` + bootstrap.EnsureAgent
+	// restartForUpgrade also restarts the agent service so it runs the freshly installed agent.sh.
+	restartForUpgrade = `tmux kill-session -t agent 2>/dev/null; sprite-env service restart agent >/dev/null 2>&1; sleep 2; ` + bootstrap.EnsureAgent
+	restartAgent      = `tmux kill-session -t agent 2>/dev/null; ` + bootstrap.EnsureAgent
 )
 
 func remoteCmd(backend func() sprites.Backend) *cobra.Command {
@@ -97,10 +99,18 @@ func remoteOn(cmd *cobra.Command, b sprites.Backend, task string, force bool) er
 			return fmt.Errorf("login did not complete: %s is still not logged in; run `clicker remote %s` from an interactive terminal", task, task)
 		}
 	}
+	// Refresh agent.sh, notify.sh and the wake service (idempotent), so existing tasks pick up changes.
+	if err := b.Guest(ctx, task, "bash -s", strings.NewReader(bootstrap.RemoteScript()), errw, errw); err != nil {
+		return fmt.Errorf("installing remote support: %w", err)
+	}
 	if _, err := guestOut(ctx, b, task, `mkdir -p ~/.config/clicker && touch ~/.config/clicker/remote`, errw); err != nil {
 		return err
 	}
-	if _, err := guestOut(ctx, b, task, restartAgent, errw); err != nil {
+	if err := enableWake(ctx, b, task, &errw); err != nil {
+		return err
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "wake link enabled: %s/w/…\n", b.ServiceURL(task, "wake"))
+	if _, err := guestOut(ctx, b, task, restartForUpgrade, errw); err != nil {
 		return fmt.Errorf("restarting agent: %w", err)
 	}
 	fmt.Fprintln(cmd.ErrOrStderr(), "waiting for Remote Control session URL")
@@ -128,7 +138,7 @@ func remoteOn(cmd *cobra.Command, b sprites.Backend, task string, force bool) er
 	if len(lines) > 10 {
 		lines = lines[len(lines)-10:]
 	}
-	red := redactWriter{w: cmd.ErrOrStderr()}
+	red := errw
 	fmt.Fprintln(red, "no session URL after 30s; last pane lines:\n"+strings.Join(lines, "\n"))
 	return fmt.Errorf("remote control enabled but session URL not found; try `clicker attach %s`", task)
 }
@@ -139,7 +149,8 @@ func remoteOff(cmd *cobra.Command, b sprites.Backend, task string, force bool) e
 	if err := checkBusy(ctx, b, task, force, errw); err != nil {
 		return err
 	}
-	_, _ = guestOut(ctx, b, task, `rm -f ~/.config/clicker/remote ~/.config/clicker/remote-url; `+claudeNoToken+` auth logout </dev/null`, errw)
+	_ = sprites.Client{B: b}.SetServicePublic(ctx, task, "wake", false)
+	_, _ = guestOut(ctx, b, task, `rm -f ~/.config/clicker/remote ~/.config/clicker/remote-url ~/.config/clicker/wake-url; `+claudeNoToken+` auth logout </dev/null`, errw)
 	if _, err := guestOut(ctx, b, task, restartAgent, errw); err != nil {
 		return fmt.Errorf("restarting agent: %w", err)
 	}
@@ -148,3 +159,20 @@ func remoteOff(cmd *cobra.Command, b sprites.Backend, task string, force bool) e
 }
 
 func stdinIsTTY() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+
+// enableWake reads the task's wake key, adds it to the redaction list, exposes the
+// wake service publicly and stores the full wake URL (a secret) in the guest.
+func enableWake(ctx context.Context, b sprites.Backend, task string, errw *redactWriter) error {
+	out, err := guestOut(ctx, b, task, `cat ~/.config/clicker/wake-key`, *errw)
+	key := strings.TrimSpace(out)
+	if err != nil || key == "" {
+		return fmt.Errorf("reading wake key: %v", err)
+	}
+	errw.extra = append(errw.extra, key)
+	if err := (sprites.Client{B: b}).SetServicePublic(ctx, task, "wake", true); err != nil {
+		return fmt.Errorf("making wake service public: %w", err)
+	}
+	url := b.ServiceURL(task, "wake") + "/w/" + key + "\n"
+	const write = `umask 077; cat > ~/.config/clicker/wake-url`
+	return b.Guest(ctx, task, write, strings.NewReader(url), *errw, *errw)
+}

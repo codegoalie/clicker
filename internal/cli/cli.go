@@ -163,10 +163,12 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 			}
 			if forkedFromTask {
 				// OAuth refresh tokens rotate, so a forked login would break both copies.
-				const strip = `rm -f ~/.claude/.credentials.json ~/.config/clicker/remote ~/.config/clicker/remote-url`
+				const strip = `rm -f ~/.claude/.credentials.json ~/.config/clicker/remote ~/.config/clicker/remote-url ~/.config/clicker/wake-key ~/.config/clicker/wake-url`
 				if err := b.Guest(ctx, task, strip, nil, out, out); err != nil {
 					return fmt.Errorf("removing inherited login: %w", err)
 				}
+				// A fork must never expose the source's wake link.
+				_ = sc.SetServicePublic(ctx, task, "wake", false)
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: removed the Claude login inherited from %s; run `clicker remote %s` to log in again\n", base, task)
 			}
 			fmt.Fprintln(cmd.ErrOrStderr(), "bootstrapping")

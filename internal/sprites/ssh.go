@@ -18,6 +18,8 @@ type Backend interface {
 	Guest(ctx context.Context, sprite, cmd string, stdin io.Reader, stdout, stderr io.Writer) error
 	// AttachArgs returns the argv for an interactive (tty) guest session.
 	AttachArgs(sprite, cmd string) []string
+	// ServiceURL is the public long-form URL of a Sprite service (no trailing path).
+	ServiceURL(sprite, service string) string
 }
 
 // SSH is a Backend that shells out to the system ssh binary.
@@ -38,6 +40,10 @@ func (s SSH) Control(ctx context.Context, line string) ([][]byte, error) {
 		return nil, fmt.Errorf("ssh control %q: %w: %s", firstWord(line), runErr, strings.TrimSpace(errb.String()))
 	}
 	return lines, nil
+}
+
+func (s SSH) ServiceURL(sprite, service string) string {
+	return "https://" + service + "--" + sprite + "--default--" + s.Org + ".sprites.app"
 }
 
 func (s SSH) guestUser(sprite string) string { return sprite + "--default--" + s.Org }

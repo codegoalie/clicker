@@ -27,8 +27,48 @@ func installNotify() string {
 		notifyScript + "CLICKER_NOTIFY_EOF\nchmod 700 \"$HOME/.config/clicker/notify.sh\"\n}\n"
 }
 
-// shared is the function library prepended to both scripts.
-func shared() string { return seedScript + "\n" + installNotify() }
+//go:embed agent.sh
+var agentScript string
+
+//go:embed run-claude.sh
+var runClaudeScript string
+
+//go:embed wake.py
+var wakeScript string
+
+// installFile returns a shell function that atomically (write + mv, so a running
+// script is never overwritten in place) installs content into the guest.
+func installFile(fn, name, mode, content string) string {
+	d := "CLICKER_" + strings.ToUpper(fn) + "_EOF"
+	return fn + "() {\nmkdir -p \"$HOME/.config/clicker\"\ncat > \"$HOME/.config/clicker/." + name + ".new\" <<'" + d + "'\n" +
+		content + d + "\nchmod " + mode + " \"$HOME/.config/clicker/." + name + ".new\"\nmv \"$HOME/.config/clicker/." + name + ".new\" \"$HOME/.config/clicker/" + name + "\"\n}\n"
+}
+
+// installAgentFiles installs agent.sh, run-claude.sh and wake.py.
+func installAgentFiles() string {
+	return installFile("install_agent_sh", "agent.sh", "755", agentScript) +
+		installFile("install_run_claude", "run-claude.sh", "755", runClaudeScript) +
+		installFile("install_wake_py", "wake.py", "700", wakeScript) +
+		"install_agent_files() { install_agent_sh; install_run_claude; install_wake_py; }\n" +
+		`install_wake() {
+CFG="$HOME/.config/clicker"
+if [ ! -s "$CFG/wake-key" ]; then
+  ( umask 077; python3 -c 'import secrets;print(secrets.token_urlsafe(24))' > "$CFG/wake-key" )
+fi
+chmod 600 "$CFG/wake-key"
+sprite-env service delete wake >/dev/null 2>&1 || true
+sprite-env service register wake --restart always --port 8099 --protocol http -- python3 "$CFG/wake.py" >/dev/null
+}
+`
+}
+
+// shared is the function library prepended to the scripts.
+func shared() string { return seedScript + "\n" + installNotify() + installAgentFiles() }
+
+// RemoteScript refreshes the agent, notify and wake pieces on an existing task.
+func RemoteScript() string {
+	return shared() + "\nmain() {\ninstall_notify\ninstall_agent_files\ninstall_wake\n}\nmain </dev/null\n"
+}
 
 // Params are the values passed to the bootstrap script.
 type Params struct {
