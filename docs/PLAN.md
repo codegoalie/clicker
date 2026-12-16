@@ -114,7 +114,7 @@ Findings go in `docs/spike.md`; adjust this plan.
 Agent profiles + `--agent`.
 
 ### 4. Polish
-Idle/question push notifications, auto-sleep handoff, `logs`, `checkpoint`/
+Push notifications via ntfy (done), auto-sleep handoff, `logs`, `checkpoint`/
 `restore`, spend limits, cleanup of finished tasks.
 
 ## Open risks

@@ -53,3 +53,27 @@ export CLICKER_GH_TOKEN_REF='op://clicker/github/token'
 OP_SERVICE_ACCOUNT_TOKEN="$(cat ~/.config/clicker/op-service-account-token)" \
   op read "$CLICKER_CLAUDE_TOKEN_REF" >/dev/null && echo ok
 ```
+
+## Push notifications (ntfy)
+
+Task Sprites push a phone notification when the agent finishes (`<task>: done`,
+with an excerpt of its last message) or needs input (`<task>: needs input`).
+Nothing is sent while someone is attached to the task's tmux session.
+
+1. Install the ntfy app and subscribe to a long random topic on `https://ntfy.sh`.
+2. In the `clicker` vault, create an item `ntfy` with a field `url` holding the
+   full topic URL (e.g. `https://ntfy.sh/<random-topic>`). The topic is the
+   secret: clicker never prints it and redacts it from output.
+   The default ref is `op://clicker/ntfy/url`; override with `CLICKER_NTFY_REF`
+   (an explicit ref that fails to read is an error; the default failing only
+   prints `notifications disabled: ...`).
+3. `clicker new ...` writes `NTFY_URL` into the Sprite's env file (never the base).
+4. Check it: `clicker notify test <task>`.
+
+Set `CLICKER_NOTIFY_EXCERPT=0` in the Sprite env to omit the message excerpt
+from the push body.
+
+Switching to self-hosted later: change the item's `url` to your server's topic
+URL and, if it needs auth, set `CLICKER_NTFY_TOKEN_REF='op://clicker/ntfy/token'`
+(sent as a Bearer token). Rebuild the base only to pick up hook changes
+(`clicker base build`); URL changes apply to new tasks.
