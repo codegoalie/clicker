@@ -77,3 +77,30 @@ Switching to self-hosted later: change the item's `url` to your server's topic
 URL and, if it needs auth, set `CLICKER_NTFY_TOKEN_REF='op://clicker/ntfy/token'`
 (sent as a Bearer token). Rebuild the base only to pick up hook changes
 (`clicker base build`); URL changes apply to new tasks.
+
+## Remote Control (opt-in, per task)
+
+Claude Code Remote Control lets you continue a task's session from the Claude app
+or claude.ai/code. It needs a full `claude auth login` (browser OAuth); the
+setup-token is inference-only. OAuth refresh tokens rotate, so a login can't be
+shared across Sprites: each task logs in on its own and the base never holds
+`~/.claude/.credentials.json`.
+
+```sh
+clicker new <task> --repo <url> --remote   # normal bootstrap, then the flow below
+clicker remote <task>                      # enable on an existing task
+clicker remote <task> --off                # disable, log out, restart
+```
+
+`clicker remote` needs an interactive terminal the first time: it runs
+`claude auth login` over `ssh -t`, prints a URL, and you paste the code back. It
+then restarts the agent with `--remote-control` (the conversation resumes through
+`--continue`), and prints and saves the session URL. Push notifications from that
+task then carry a `Click:` header, so tapping one opens the session.
+
+- It refuses while the agent is mid-turn (`busy` flag); `--force` overrides.
+- Any agent restart after the first start resumes the latest conversation
+  (`--continue`); the initial prompt is only used once.
+- Forking a task (`--base <task>:<cp>`) strips the inherited login and remote
+  flags; run `clicker remote` on the fork.
+- `clicker ls` shows a REMOTE column (`-` for non-running Sprites, which are not woken).

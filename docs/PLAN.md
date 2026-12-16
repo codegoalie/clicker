@@ -67,7 +67,7 @@ laptop: clicker ──(sprites-go API)──▶ fork base checkpoint → Sprite 
 
 ```
 clicker new <task> --repo <url> [--agent claude] [--base <checkpoint>] [--remote]
-clicker remote <task>          # claude auth login in the task Sprite, restart with --remote-control
+clicker remote <task>          # claude auth login in the task Sprite, restart with --remote-control (done)
 clicker attach <task>          # ssh + tmux attach
 clicker ls
 clicker logs <task>            # service logs
@@ -114,7 +114,7 @@ Findings go in `docs/spike.md`; adjust this plan.
 Agent profiles + `--agent`.
 
 ### 4. Polish
-Push notifications via ntfy (done), auto-sleep handoff, `logs`, `checkpoint`/
+Push notifications via ntfy (done), Remote Control per task (done), auto-sleep handoff, `logs`, `checkpoint`/
 `restore`, spend limits, cleanup of finished tasks.
 
 ## Open risks
