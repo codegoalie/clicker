@@ -33,6 +33,8 @@ grep -q repo.env "$CFG/env" || printf '%s\n' '[ -f "$HOME/.config/clicker/repo.e
 # e. register service (idempotent)
 tmux kill-session -t agent 2>/dev/null || true
 sprite-env service delete agent >/dev/null 2>&1 || true
+# A fork of a checkpoint carries $CFG/hold; inherited logins are stripped by now.
+rm -f "$CFG/hold"
 sprite-env service register agent --restart always --cwd "$REPO_DIR" -- /bin/bash "$CFG/agent.sh"
 echo "clicker bootstrap done"
 }

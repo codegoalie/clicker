@@ -21,6 +21,20 @@ if [ "${1:-}" = dismiss ]; then
   exit 0
 fi
 
+# A checkpoint taken by clicker contains $CFG/hold, so a fork or restore does not
+# start claude on the checkpoint's old login before clicker has put the current
+# one in place. Wait (counted here, not by mtime) for at most 5 minutes.
+i=0
+while [ -e "$CFG/hold" ] && ! tmux has-session -t agent 2>/dev/null; do
+  if [ "$i" -ge 300 ]; then
+    echo "agent.sh: hold file still present after 5 min; removing it and starting" >&2
+    rm -f "$CFG/hold"; break
+  fi
+  [ "$i" = 0 ] && echo "agent.sh: waiting for $CFG/hold to be released" >&2
+  sleep 1; i=$((i + 1))
+done
+[ "$i" -gt 0 ] && [ "$i" -lt 300 ] && echo "agent.sh: hold released after ${i}s; starting" >&2
+
 RC_HANDLED_INIT=""
 if ! tmux has-session -t agent 2>/dev/null; then
   RC_HANDLED_INIT=0
@@ -56,9 +70,10 @@ transcript_mtime() {
   echo "${t:-0}"
 }
 
-g_paused=0 g_last_b=0 g_last_t=0 g_turn_base=0 g_stall_base=0 g_prev_now=0
+g_paused="" g_last_b=0 g_last_t=0 g_turn_base=0 g_stall_base=0 g_prev_now=0
 
 # guard_busy NOW: returns 0 if the busy task should hold the lease, 1 if paused.
+# g_paused is "", "stall" or "turn".
 guard_busy() {
   local now=$1 busy_m wake_m b t stall max reason first=0
   busy_m=$(mtime "$CFG/busy"); wake_m=$(mtime "$CFG/wake")
@@ -67,25 +82,30 @@ guard_busy() {
   if [ "$g_last_b" = 0 ]; then first=1; fi
   if [ "$first" = 1 ] || [ "$b" -gt "$g_last_b" ]; then
     # New prompt, wake or agent restart: fresh allowance.
-    g_last_b=$b; g_turn_base=$b; g_stall_base=$b; g_paused=0
+    g_last_b=$b; g_turn_base=$b; g_stall_base=$b; g_paused=""
     [ "$first" = 1 ] && g_last_t=$t
   fi
   if [ "$t" -gt "$g_last_t" ]; then
-    # Transcript advanced: normal busy handling again.
     g_last_t=$t
     [ "$t" -gt "$g_stall_base" ] && g_stall_base=$t
-    if [ "$g_paused" = 1 ]; then g_paused=0; g_turn_base=$now; echo "agent.sh: transcript advanced; resuming busy handling" >&2; fi
+    # Writing again clears a stall pause only; it never resets the turn clock.
+    if [ "$g_paused" = stall ]; then g_paused=""; echo "agent.sh: transcript advanced; resuming busy handling" >&2; fi
   fi
-  [ "$g_paused" = 1 ] && return 1
+  if [ -n "$(tmux list-clients -t agent 2>/dev/null)" ]; then
+    # Someone is attached: fresh allowance for either kind of pause.
+    [ -n "$g_paused" ] && echo "agent.sh: client attached; resuming busy handling" >&2
+    g_paused=""; g_turn_base=$now; g_stall_base=$now
+    return 0
+  fi
+  [ -n "$g_paused" ] && return 1
   stall=$(cfgnum CLICKER_STALL_MIN 120); max=$(cfgnum CLICKER_MAX_TURN_MIN 720)
   reason=""
   if [ "$stall" -gt 0 ] && [ $(( now - g_stall_base )) -ge $(( stall * 60 )) ]; then
-    reason="No transcript activity for ${stall} min while busy."
+    reason="No transcript activity for ${stall} min while busy."; g_paused=stall
   elif [ "$max" -gt 0 ] && [ $(( now - g_turn_base )) -ge $(( max * 60 )) ]; then
-    reason="The turn has been running for over ${max} min."
+    reason="The turn has been running for over ${max} min."; g_paused=turn
   fi
   [ -n "$reason" ] || return 0
-  g_paused=1
   echo "agent.sh: guard: $reason Releasing keep-awake; the task may sleep." >&2
   bash "$CFG/notify.sh" paused "$reason The Sprite may now sleep; work continues when you attach." </dev/null >/dev/null 2>&1
   return 1
@@ -99,7 +119,7 @@ need() {
   if [ -e "$CFG/busy" ]; then
     if guard_busy "$now"; then touch "$CFG/last-active"; return 0; fi
   else
-    g_last_b=0; g_paused=0
+    g_last_b=0; g_paused=""
   fi
   [ -e "$CFG/remote" ] || return 1
   local a b m grace
