@@ -64,6 +64,18 @@ func (c Client) Checkpoint(ctx context.Context, name, cp string) error {
 	return c.run(ctx, "checkpoint %s %s", name, cp)
 }
 
+// Restore wakes the sprite, then restores its filesystem and services from a checkpoint.
+func (c Client) Restore(ctx context.Context, name, cp string) error {
+	c.Start(ctx, name)
+	return c.run(ctx, "restore %s %s", name, cp)
+}
+
+// ServiceLogs returns the raw NDJSON lines of `sprite service logs --no-follow`.
+// Without --no-follow the command streams forever.
+func (c Client) ServiceLogs(ctx context.Context, name, service string) ([][]byte, error) {
+	return c.B.Control(ctx, "sprite service logs "+shell.Quote(name)+" "+shell.Quote(service)+" --no-follow --json")
+}
+
 // SetServicePublic makes a service URL public (anyone with the link) or private.
 func (c Client) SetServicePublic(ctx context.Context, name, service string, public bool) error {
 	flag := "--private-service"

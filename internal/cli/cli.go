@@ -3,7 +3,6 @@ package cli
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -29,7 +28,7 @@ const (
 	label            = "clicker"
 )
 
-var secretRe = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]+|https://ntfy\.sh/[A-Za-z0-9_-]+`)
+var secretRe = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]+|https://ntfy\.sh/[A-Za-z0-9_-]+|/w/[A-Za-z0-9_-]{16,}`)
 
 // redactWriter redacts known secret patterns, and any extra literal values, from remote output.
 type redactWriter struct {
@@ -38,13 +37,7 @@ type redactWriter struct {
 }
 
 func (r redactWriter) Write(p []byte) (int, error) {
-	p = secretRe.ReplaceAll(p, []byte("[REDACTED]"))
-	for _, x := range r.extra {
-		if x != "" {
-			p = bytes.ReplaceAll(p, []byte(x), []byte("[REDACTED]"))
-		}
-	}
-	_, err := r.w.Write(p)
+	_, err := r.w.Write(redactBytes(p, r.extra))
 	return len(p), err
 }
 
@@ -65,7 +58,7 @@ func New() *cobra.Command {
 	}
 	client := func() sprites.Client { return sprites.Client{B: backend()} }
 
-	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(backend, client), rmCmd(client), notifyCmd(backend), remoteCmd(backend), baseCmd(backend, client))
+	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(backend, client), rmCmd(client), notifyCmd(backend), remoteCmd(backend), baseCmd(backend, client), logsCmd(backend, client), checkpointCmd(client), checkpointsCmd(client), restoreCmd(backend, client))
 	return root
 }
 
