@@ -30,6 +30,8 @@ install_wake
 printf 'export CLICKER_REPO_DIR=%q\n' "$REPO_DIR" > "$CFG/repo.env"
 grep -q repo.env "$CFG/env" || printf '%s\n' '[ -f "$HOME/.config/clicker/repo.env" ] && source "$HOME/.config/clicker/repo.env"' >> "$CFG/env"
 
+update_claude
+
 # e. register service (idempotent)
 tmux kill-session -t agent 2>/dev/null || true
 sprite-env service delete agent >/dev/null 2>&1 || true
