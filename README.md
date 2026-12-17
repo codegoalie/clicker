@@ -98,3 +98,7 @@ Sprite are in `internal/bootstrap` and are embedded in the binary.
 - [docs/setup.md](docs/setup.md): setup, Remote Control, restore behavior and limits
 - [docs/PLAN.md](docs/PLAN.md): design decisions and roadmap
 - [docs/spike.md](docs/spike.md): what we learned about Sprites 2
+
+## License
+
+[MIT](LICENSE)
