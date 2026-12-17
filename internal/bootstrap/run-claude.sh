@@ -9,18 +9,16 @@ if [ -e "$CFG/remote" ]; then
   args+=(--remote-control "$(hostname)")
 fi
 proj="$HOME/.claude/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')"
-# A transcript for this repo means there is a conversation to resume (also after
-# a restore, where `started` may not match the restored conversation).
-if compgen -G "$proj/*.jsonl" >/dev/null; then
+# A first start with an initial prompt always begins a fresh conversation (also
+# on a fork that inherited a transcript); the prompt is never discarded unused.
+# Otherwise a transcript for this repo means there is a conversation to resume
+# (also after a restore, where `started` may not match it).
+if [ ! -e "$CFG/started" ] && [ -s "$CFG/prompt" ]; then
   touch "$CFG/started"
-  rm -f "$CFG/prompt"
-  args+=(--continue)
-elif [ ! -e "$CFG/started" ]; then
-  touch "$CFG/started"
-  if [ -s "$CFG/prompt" ]; then
-    p="$(cat "$CFG/prompt")"
-    mv "$CFG/prompt" "$CFG/prompt.used"
-    exec claude "${args[@]}" "$p"
-  fi
+  p="$(cat "$CFG/prompt")"
+  mv "$CFG/prompt" "$CFG/prompt.used"
+  exec claude "${args[@]}" "$p"
 fi
+touch "$CFG/started"
+if compgen -G "$proj/*.jsonl" >/dev/null; then args+=(--continue); fi
 exec claude "${args[@]}"
