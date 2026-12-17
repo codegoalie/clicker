@@ -4,6 +4,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,7 +23,6 @@ import (
 )
 
 const (
-	defaultOrg       = "your-org"
 	defaultClaudeRef = "op://clicker/claude/token"
 	defaultNtfyRef   = "op://clicker/ntfy/url"
 	label            = "clicker"
@@ -45,14 +45,27 @@ func (r redactWriter) Write(p []byte) (int, error) {
 func New() *cobra.Command {
 	var org string
 	root := &cobra.Command{Use: "clicker", Short: "Run coding agents in per-task Sprites", SilenceUsage: true}
-	root.PersistentFlags().StringVar(&org, "org", "", "Sprites org (env CLICKER_ORG, default your-org)")
+	root.PersistentFlags().StringVar(&org, "org", "", "Sprites org (required unless env CLICKER_ORG is set)")
 
-	backend := func() sprites.Backend {
+	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		for c := cmd; c != nil; c = c.Parent() {
+			switch c.Name() {
+			case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+				return nil
+			}
+		}
 		if org == "" {
 			org = os.Getenv("CLICKER_ORG")
 		}
 		if org == "" {
-			org = defaultOrg
+			return errors.New("no Sprites org: set CLICKER_ORG or pass --org")
+		}
+		return nil
+	}
+
+	backend := func() sprites.Backend {
+		if org == "" {
+			org = os.Getenv("CLICKER_ORG")
 		}
 		return sprites.SSH{Org: org}
 	}
