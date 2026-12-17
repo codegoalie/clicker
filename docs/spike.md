@@ -71,3 +71,14 @@ login.
 - Fork quirk: a fork keeps the source's `~/work/<repo>` clones. Harmless, but forking
   from a clean base checkpoint is preferable.
 - Claude auto-updates inside the Sprite ("Update installed · Restart to update").
+
+## Remote Control sleep and wake (2026-12-17)
+
+- A task Sprite slept for over 14 h. Tapping an ntfy push on a phone opened the wake
+  page, woke the Sprite and forwarded to the session, which came back by itself with
+  its conversation intact.
+- claude rejoined the same session: no new disconnect line, and `agent.sh` did not
+  need to reconnect. So sleeping does not always archive a session. The archive seen
+  on 2026-12-16 (code 4090) followed a sleep, but its exact cause is unknown.
+- The `agent.sh` reconnect is proven only for a manual disconnect (~16 s, which
+  created a new session), not for an archived one.

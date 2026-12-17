@@ -106,7 +106,7 @@ task then carry a `Click:` header, so tapping one opens the session.
 - `clicker remote` on an existing task also re-installs the current `agent.sh`,
   `notify.sh` and wake service (idempotent), so old tasks pick up changes.
 - **Grace period.** A Sprite suspends ~30s after its last connection, which takes
-  claude offline and lets claude.ai archive the session. With Remote Control on,
+  claude offline until the next wake. With Remote Control on,
   `agent.sh` holds a keep-awake lease while claude is busy and for
   `CLICKER_REMOTE_GRACE_MIN` minutes (default 30, set in the env file; applies on
   the next agent restart) after the last activity or the last wake. Without
@@ -123,11 +123,12 @@ task then carry a `Click:` header, so tapping one opens the session.
 - **Dialogs.** After the `agent` tmux session is created (by the service or by
   `clicker attach`), a helper sends Escape for ~90s whenever the pane shows
   `enter to confirm · esc to close` (one-time version dialogs).
-- **Auto-reconnect.** If the Sprite sleeps past the grace period, claude.ai archives
-  the session and the pane shows `Remote Control disconnected`. `agent.sh` notices
-  (newest status line in the pane scrollback is a disconnect or `/rc failed`) and,
-  when claude is idle and nobody is attached to tmux, types `/remote-control` and
-  confirms the `Enable Remote Control` dialog, then refreshes `remote-url`. At most
-  one attempt per minute, giving up after 5 failures until the agent restarts. It
-  also re-checks right after the wake link fires.
+- **Auto-reconnect.** After a sleep, claude normally rejoins the same session by
+  itself. If the session was ended or archived instead, the pane prints `Remote
+  Control disconnected` (or `/rc failed`) and claude stays offline. `agent.sh`
+  notices each new disconnect line and, when claude is idle and nobody is attached
+  to tmux, runs `/remote-control` (confirming the `Enable Remote Control` dialog if
+  it appears), then refreshes `remote-url`, since this can create a new session. At
+  most one attempt per minute, giving up after 5 failures until the agent restarts.
+  It also re-checks right after the wake link fires.
 - `clicker ls` shows a REMOTE column (`-` for non-running Sprites, which are not woken).
