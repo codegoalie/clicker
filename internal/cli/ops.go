@@ -112,6 +112,31 @@ func clickerSprite(ctx context.Context, sc sprites.Client, name string) error {
 	return nil
 }
 
+// The hold file is the guest file that keeps agent.sh from starting claude. Every
+// checkpoint of a task contains it, so a fork or restore of that checkpoint does
+// not start claude on the checkpoint's old login before clicker is ready.
+const holdCreate = `mkdir -p ~/.config/clicker && touch ~/.config/clicker/hold`
+const holdRemove = `rm -f ~/.config/clicker/hold`
+
+// taskCheckpoint checkpoints a task Sprite with the hold file inside the
+// snapshot, and always removes the hold from the live Sprite afterwards.
+func taskCheckpoint(ctx context.Context, b sprites.Backend, sc sprites.Client, task, name string) (err error) {
+	sc.Start(ctx, task)
+	if err := b.Guest(ctx, task, holdCreate, nil, io.Discard, io.Discard); err != nil {
+		return fmt.Errorf("creating hold file: %w", err)
+	}
+	defer func() {
+		rctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if rerr := retry(3, 2*time.Second, func() error {
+			return b.Guest(rctx, task, holdRemove, nil, io.Discard, io.Discard)
+		}); rerr != nil && err == nil {
+			err = fmt.Errorf("checkpoint %s created but removing the hold file failed (run `rm ~/.config/clicker/hold` in the Sprite): %w", name, rerr)
+		}
+	}()
+	return sc.Checkpoint(ctx, task, name)
+}
+
 func logsCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	var n int
 	var service bool
@@ -168,7 +193,7 @@ func joinLines(lines []string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-func checkpointCmd(client func() sprites.Client) *cobra.Command {
+func checkpointCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	return &cobra.Command{
 		Use:   "checkpoint <task> [name]",
 		Short: "Checkpoint a task's Sprite (default name cp-YYYYMMDD-HHMMSS, UTC)",
@@ -189,7 +214,7 @@ func checkpointCmd(client func() sprites.Client) *cobra.Command {
 			if err := clickerSprite(ctx, sc, task); err != nil {
 				return err
 			}
-			if err := sc.Checkpoint(ctx, task, name); err != nil {
+			if err := taskCheckpoint(ctx, backend(), sc, task, name); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "checkpoint %s created\nrestore with: clicker restore %s %s\n", name, task, name)
@@ -242,12 +267,24 @@ func saveScript() string {
 		`; do if [ -e "$f" ]; then files+=("$f"); fi; done; if [ ${#files[@]} -gt 0 ]; then tar -cpf - "${files[@]}"; fi`
 }
 
-// putBackScript stops the agent for good (service and session), deletes the
-// preserved paths and the stale busy flag. The tar, if any, is untarred over stdin.
-func putBackScript(untar bool) string {
-	s := `sprite-env service stop agent >/dev/null 2>&1; tmux kill-session -t agent 2>/dev/null
+// stopScript stops the agent service and the tmux session (claude) and waits
+// for claude to exit.
+const stopScript = `sprite-env service stop agent >/dev/null 2>&1; tmux kill-session -t agent 2>/dev/null
 for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x claude >/dev/null || break; sleep 1; done
-cd "$HOME" && rm -f ` + strings.Join(preserved, " ") + ` .config/clicker/busy && mkdir -p .config/clicker .claude`
+! pgrep -x claude >/dev/null`
+
+// startScript starts the agent again.
+const startScript = `sprite-env service start agent >/dev/null 2>&1; ` + `bash "$HOME/.config/clicker/agent.sh" ensure`
+
+// putBackScript holds the agent (in case the restored scripts predate the hold),
+// stops it, deletes the preserved paths and the stale busy flag. The tar, if any,
+// is untarred over stdin. With keep, the checkpoint's own files stay in place.
+func putBackScript(untar, keep bool) string {
+	s := holdCreate + "\n" + stopScript + "\n" + `cd "$HOME" && rm -f .config/clicker/busy`
+	if !keep {
+		s += ` ` + strings.Join(preserved, " ")
+	}
+	s += ` && mkdir -p .config/clicker .claude`
 	if untar {
 		s += ` && tar -xpf -`
 	}
@@ -275,14 +312,20 @@ func verifyScript() string {
 	return `cd "$HOME" && for f in ` + strings.Join(preserved, " ") + `; do if [ -e "$f" ]; then echo "$f $(stat -c %a "$f")"; fi; done`
 }
 
-// checkRestored compares the guest's state (verifyScript output) with the tar.
-func checkRestored(got string, want map[string]int64) error {
+// parseModes parses verifyScript output into path -> octal mode.
+func parseModes(got string) map[string]string {
 	have := map[string]string{}
 	for _, l := range strings.Split(strings.TrimSpace(got), "\n") {
 		if f := strings.Fields(l); len(f) == 2 {
 			have[f[0]] = f[1]
 		}
 	}
+	return have
+}
+
+// checkRestored compares the guest's state (verifyScript output) with the tar.
+func checkRestored(got string, want map[string]int64) error {
+	have := parseModes(got)
 	for _, p := range preserved {
 		mode, wanted := want[p]
 		m, ok := have[p]
@@ -310,7 +353,7 @@ func retry(n int, wait time.Duration, f func() error) error {
 }
 
 func restoreCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
-	var yes, force bool
+	var yes, force, useCP bool
 	c := &cobra.Command{
 		Use:   "restore <task> <checkpoint>",
 		Short: "Restore a task's Sprite (files and conversation) to a checkpoint",
@@ -358,29 +401,48 @@ func restoreCmd(backend func() sprites.Backend, client func() sprites.Client) *c
 			}
 
 			safety := stampedName("pre-restore", time.Now())
-			if err := sc.Checkpoint(ctx, task, safety); err != nil {
+			if err := taskCheckpoint(ctx, b, sc, task, safety); err != nil {
 				return fmt.Errorf("safety checkpoint failed, nothing changed: %w", err)
 			}
 			fmt.Fprintf(cmd.ErrOrStderr(), "safety checkpoint %s created\n", safety)
 			undo := fmt.Sprintf("clicker restore %s %s", task, safety)
+			rollback := undo + " --use-checkpoint-credentials"
+
+			// Stop claude before reading the credentials, so it cannot rotate
+			// the token after the copy is taken. If we give up before the
+			// restore itself, start the agent again.
+			restartAgent := func() {
+				_ = b.Guest(ctx, task, startScript, nil, io.Discard, io.Discard)
+			}
+			if err := retry(3, 2*time.Second, func() error {
+				return b.Guest(ctx, task, "bash -c "+shell.Quote(stopScript), nil, errw, errw)
+			}); err != nil {
+				restartAgent()
+				return fmt.Errorf("could not stop the agent, nothing changed: %w", err)
+			}
 
 			// Current secrets and identity, in memory only.
 			var saved, serr bytes.Buffer
-			if err := b.Guest(ctx, task, "bash -c "+shell.Quote(saveScript()), nil, &saved, &serr); err != nil {
-				return fmt.Errorf("reading current secrets, nothing changed: %w", err)
-			}
-			want, err := expectedFiles(saved.Bytes())
-			if err != nil {
-				return fmt.Errorf("reading current secrets, nothing changed: %w", err)
+			want := map[string]int64{}
+			if !useCP {
+				if err := b.Guest(ctx, task, "bash -c "+shell.Quote(saveScript()), nil, &saved, &serr); err != nil {
+					restartAgent()
+					return fmt.Errorf("reading current secrets, nothing changed: %w", err)
+				}
+				var err error
+				if want, err = expectedFiles(saved.Bytes()); err != nil {
+					restartAgent()
+					return fmt.Errorf("reading current secrets, nothing changed: %w", err)
+				}
 			}
 
 			fmt.Fprintf(cmd.ErrOrStderr(), "restoring %s to %s\n", task, cpName)
-			if err := sc.Restore(ctx, task, cpName); err != nil {
-				return fmt.Errorf("restore failed (safety checkpoint %s; undo with: %s): %w", safety, undo, err)
-			}
-
 			fail := func(step string, err error) error {
-				return fmt.Errorf("restored %s, but %s failed: %w\nThe agent may be stopped and current credentials may not be back in place.\nSafety checkpoint: %s (roll back with: %s)", cpName, step, err, safety, undo)
+				return fmt.Errorf("restored %s, but %s failed: %w\nThe agent is held and current credentials may not be in place.\nSafety checkpoint: %s. Roll back (keeping that checkpoint's own login and env) with:\n  %s", cpName, step, err, safety, rollback)
+			}
+			if err := sc.Restore(ctx, task, cpName); err != nil {
+				restartAgent()
+				return fail("the restore call", err)
 			}
 			// Wait for the Sprite to accept connections.
 			if err := retry(30, 2*time.Second, func() error {
@@ -389,13 +451,13 @@ func restoreCmd(backend func() sprites.Backend, client func() sprites.Client) *c
 			}); err != nil {
 				return fail("reconnecting", err)
 			}
-			// Stop claude before it can use or refresh the old credentials, then put ours back.
+			// Hold and stop claude before it can use or refresh the old credentials, then put ours back.
 			if err := retry(3, 3*time.Second, func() error {
 				var stdin io.Reader
 				if saved.Len() > 0 {
 					stdin = bytes.NewReader(saved.Bytes())
 				}
-				return b.Guest(ctx, task, "bash -c "+shell.Quote(putBackScript(saved.Len() > 0)), stdin, errw, errw)
+				return b.Guest(ctx, task, "bash -c "+shell.Quote(putBackScript(saved.Len() > 0, useCP)), stdin, errw, errw)
 			}); err != nil {
 				return fail("putting current credentials back", err)
 			}
@@ -404,19 +466,24 @@ func restoreCmd(backend func() sprites.Backend, client func() sprites.Client) *c
 			}); err != nil {
 				return fail("re-installing the guest scripts", err)
 			}
-			_, wasPublic := want[wakeURLPath]
-			if err := sc.SetServicePublic(ctx, task, "wake", wasPublic); err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not set the wake service %s: %v\n", map[bool]string{true: "public", false: "private"}[wasPublic], err)
-			}
 			got, err := guestOut(ctx, b, task, "bash -c "+shell.Quote(verifyScript()), errw)
 			if err != nil {
 				return fail("verifying credentials", err)
 			}
-			if err := checkRestored(got, want); err != nil {
+			if useCP {
+				if _, ok := parseModes(got)[wakeURLPath]; ok {
+					want[wakeURLPath] = 0
+				}
+			} else if err := checkRestored(got, want); err != nil {
 				return fail("verifying credentials", err)
 			}
+			_, wasPublic := want[wakeURLPath]
+			if err := sc.SetServicePublic(ctx, task, "wake", wasPublic); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not set the wake service %s: %v\n", map[bool]string{true: "public", false: "private"}[wasPublic], err)
+			}
+			// Credentials verified and scripts installed: release the hold and start.
 			if err := retry(3, 3*time.Second, func() error {
-				return b.Guest(ctx, task, `sprite-env service start agent >/dev/null 2>&1; `+bootstrap.EnsureAgent, nil, errw, errw)
+				return b.Guest(ctx, task, holdRemove+"; "+startScript, nil, errw, errw)
 			}); err != nil {
 				return fail("starting the agent", err)
 			}
@@ -431,5 +498,6 @@ func restoreCmd(backend func() sprites.Backend, client func() sprites.Client) *c
 	}
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "skip confirmation")
 	c.Flags().BoolVar(&force, "force", false, "restore even if the agent is mid-turn")
+	c.Flags().BoolVar(&useCP, "use-checkpoint-credentials", false, "keep the checkpoint's own env, login and remote/wake files instead of the live ones (rollback after a failed or killed restore)")
 	return c
 }

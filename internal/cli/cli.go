@@ -58,7 +58,7 @@ func New() *cobra.Command {
 	}
 	client := func() sprites.Client { return sprites.Client{B: backend()} }
 
-	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(backend, client), rmCmd(client), notifyCmd(backend), remoteCmd(backend), baseCmd(backend, client), logsCmd(backend, client), checkpointCmd(client), checkpointsCmd(client), restoreCmd(backend, client))
+	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(backend, client), rmCmd(client), notifyCmd(backend), remoteCmd(backend), baseCmd(backend, client), logsCmd(backend, client), checkpointCmd(backend, client), checkpointsCmd(client), restoreCmd(backend, client))
 	return root
 }
 
@@ -169,7 +169,7 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 			if err := b.Guest(ctx, task, "bash -s", strings.NewReader(script), out, out); err != nil {
 				return fmt.Errorf("bootstrap failed: %w", err)
 			}
-			if err := sc.Checkpoint(ctx, task, "initial"); err != nil {
+			if err := taskCheckpoint(ctx, b, sc, task, "initial"); err != nil {
 				return fmt.Errorf("checkpoint: %w", err)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "ready: clicker attach %s\n", task)
