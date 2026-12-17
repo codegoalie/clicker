@@ -74,3 +74,23 @@ func TestBuildTarOnlyAllowlisted(t *testing.T) {
 		t.Fatalf("got %v", names)
 	}
 }
+
+func TestFilterSettingsDisablesSpritesPlugin(t *testing.T) {
+	in := map[string]any{
+		"enabledPlugins":         map[string]any{"sprites@sprites": true, "a@b": true},
+		"extraKnownMarketplaces": map[string]any{"sprites": map[string]any{}, "other": map[string]any{}},
+	}
+	out := FilterSettings(in, "/home/me")
+	if got := out["enabledPlugins"].(map[string]any); got["sprites@sprites"] != false || got["a@b"] != true {
+		t.Fatalf("enabledPlugins %v", got)
+	}
+	if got := out["extraKnownMarketplaces"].(map[string]any); !reflect.DeepEqual(got, map[string]any{"other": map[string]any{}}) {
+		t.Fatalf("marketplaces %v", got)
+	}
+	if in["enabledPlugins"].(map[string]any)["sprites@sprites"] != true {
+		t.Fatal("enabledPlugins mutated")
+	}
+	if _, ok := in["extraKnownMarketplaces"].(map[string]any)["sprites"]; !ok {
+		t.Fatal("marketplaces mutated")
+	}
+}

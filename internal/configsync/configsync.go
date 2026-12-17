@@ -25,6 +25,10 @@ var settingsKeys = []string{
 	"agentPushNotifEnabled", "enabledPlugins", "extraKnownMarketplaces", "statusLine",
 }
 
+// spritesPlugin is never enabled in the guest: its MCP server needs auth and
+// isn't useful inside a task.
+const spritesPlugin = "sprites@sprites"
+
 // FilterSettings keeps only allowlisted keys and rewrites the local home dir
 // prefix in statusLine.command to the guest home.
 func FilterSettings(in map[string]any, home string) map[string]any {
@@ -44,6 +48,31 @@ func FilterSettings(in map[string]any, home string) map[string]any {
 					cp["command"] = strings.ReplaceAll(cmd, home, GuestHome)
 				}
 				v = cp
+			}
+		}
+		if k == "enabledPlugins" {
+			if m, ok := v.(map[string]any); ok {
+				if _, has := m[spritesPlugin]; has {
+					cp := make(map[string]any, len(m))
+					for pk, pv := range m {
+						cp[pk] = pv
+					}
+					cp[spritesPlugin] = false
+					v = cp
+				}
+			}
+		}
+		if k == "extraKnownMarketplaces" {
+			if m, ok := v.(map[string]any); ok {
+				if _, has := m["sprites"]; has {
+					cp := make(map[string]any, len(m))
+					for mk, mv := range m {
+						if mk != "sprites" {
+							cp[mk] = mv
+						}
+					}
+					v = cp
+				}
 			}
 		}
 		out[k] = v
