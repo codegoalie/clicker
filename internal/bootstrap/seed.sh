@@ -45,3 +45,11 @@ for ev, cmds in want.items():
 save(p, d)
 PY
 }
+
+# update_claude brings Claude Code up to date before the agent first starts; the
+# image ships an old build and the auto-updater only runs after a session begins.
+# Non-fatal and bounded. hash -r drops bash's cached path to the old binary.
+update_claude() {
+  timeout 120 claude update </dev/null || echo "warning: claude update failed" >&2
+  hash -r
+}

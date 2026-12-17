@@ -19,6 +19,7 @@ fi
 
 seed_claude_config
 install_notify
+update_claude
 
 # Plugins named in the synced settings. Failures are warnings.
 SYNC="$HOME/.claude/settings.sync.json"
