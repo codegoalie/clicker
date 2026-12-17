@@ -154,7 +154,9 @@ clicker restore <task> <checkpoint> [--yes] [--force]
   `clicker`, refuses unknown checkpoints before changing anything, refuses while the
   agent is mid-turn (`--force` overrides) and asks `[y/N]` unless `--yes`.
   - It first takes a safety checkpoint `pre-restore-YYYYMMDD-HHMMSS` (aborting if
-    that fails) and prints the command to undo the restore at the end.
+    that fails), then stops the agent (so claude cannot rotate the token after
+    the copy below is taken; if it gives up before the restore itself, it starts
+    the agent again) and prints the command to undo the restore at the end.
   - **Secrets and identity are kept, not rolled back.** A checkpoint holds old
     copies, and the OAuth refresh token in `~/.claude/.credentials.json` rotates on
     use, so a restored one is dead. Before restoring, clicker reads `env`,
@@ -171,7 +173,26 @@ clicker restore <task> <checkpoint> [--yes] [--force]
     and are untouched.
   - If clicker is killed in the window between the restore and putting the files
     back, the in-memory copy is lost; use the safety checkpoint (`clicker restore
-    <task> pre-restore-...`, which preserves the files again) or log in again.
+    <task> pre-restore-... --use-checkpoint-credentials`) or log in again.
+  - **`--use-checkpoint-credentials`** skips saving and putting back: the
+    checkpoint's own env, login and remote/wake files stay in place (the wake
+    service becomes public iff `wake-url` exists afterwards). Use it to roll back
+    to a safety checkpoint after a failed restore or a killed CLI: the live Sprite
+    then holds old or missing credentials, and a plain `restore` would carry those
+    over the good ones in the safety checkpoint. Every failure message after the
+    restore has begun prints the rollback command with this flag; the success-path
+    undo hint does not use it, since the live credentials are good then.
+  - **Hold file.** Every checkpoint clicker takes of a task (`new`'s `initial`,
+    `checkpoint`, the `pre-restore` one) contains `~/.config/clicker/hold`, which is
+    removed from the live Sprite right after. `agent.sh` (service and `ensure`
+    paths) waits, up to 5 minutes, while the hold exists before creating the tmux
+    session, so a restored or forked Sprite never starts claude on the
+    checkpoint's old login: `restore` removes the hold only after the current
+    credentials are verified and the scripts re-installed, and `bootstrap.sh`
+    removes it after `clicker new --base <task>:<cp>` has stripped inherited logins.
+    A Sprite killed mid-restore therefore sits holding. Checkpoints taken before
+    this change have no hold (and an old `agent.sh`), so a restore or fork from them
+    can still start claude on their old login briefly.
 
 ## Max-awake guard
 
@@ -191,9 +212,9 @@ fresh allowance. When a limit is hit the task stops counting as busy (`last-acti
 is not touched, `busy` is not removed, the remote grace period still applies as
 usual), `agent.sh` logs one line (visible in `clicker logs <task> --service`) and
 sends exactly one push, `<task>: paused`, giving the reason and `clicker attach
-<task>`. Suspending only freezes the work; it continues when someone attaches. When
-the transcript advances again, or a new prompt or wake arrives, normal busy
-handling resumes (after a transcript-driven resume the max-turn clock restarts, so
-a task that was paused is not paused again at once). Time the Sprite spent
+<task>`. Suspending only freezes the work; it continues when someone attaches. A
+stall pause clears when the transcript advances again; a max-turn pause does not
+(a runaway turn that keeps writing stays paused) and clears only on a new prompt, a
+wake or an attached client. Time the Sprite spent
 suspended is not counted against the limits, and a paused task is never re-flagged
 for having slept.
