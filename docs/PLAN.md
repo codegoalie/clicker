@@ -70,8 +70,8 @@ clicker new <task> --repo <url> [--agent claude] [--base <checkpoint>] [--remote
 clicker remote <task>          # claude auth login in the task Sprite, restart with --remote-control (done)
 clicker attach <task>          # ssh + tmux attach
 clicker ls
-clicker logs <task>            # service logs
-clicker checkpoint <task> [name] | restore <task> <checkpoint>
+clicker logs <task> [-n N] [--service]   # agent screen history, or service log
+clicker checkpoint <task> [name] | checkpoints <task> | restore <task> <checkpoint>
 clicker stop <task> | rm <task>
 clicker base build | base sync-config
 ```
@@ -114,11 +114,11 @@ Findings go in `docs/spike.md`; adjust this plan.
 Agent profiles + `--agent`.
 
 ### 4. Polish
-Push notifications via ntfy (done), Remote Control per task (done) with keep-awake grace period, keyed public wake link and startup-dialog dismissal (done), auto-sleep handoff, `logs`, `checkpoint`/
-`restore`, spend limits, cleanup of finished tasks.
+Push notifications via ntfy (done), Remote Control per task (done) with keep-awake grace period, keyed public wake link and startup-dialog dismissal (done), auto-sleep handoff, `logs`, `checkpoint`/`checkpoints`/
+`restore` (secrets and identity preserved across a restore) and the max-awake guard (done), spend limits, cleanup of finished tasks.
 
 ## Open risks
-- Always-on cost if an agent stalls without firing Stop; needs a max-awake guard.
+- Always-on cost if an agent stalls without firing Stop: mitigated by the max-awake guard (stall 120 min / turn 720 min defaults, see setup.md); a stuck agent still bills until a limit is hit.
 - Subscription token limits across concurrent sessions.
 - iad-only region, no SOC 2 / EU DPA yet.
 - Some sprites-go methods return 409 on Sprites 2 (file ops); use exec instead.

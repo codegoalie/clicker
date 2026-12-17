@@ -132,3 +132,68 @@ task then carry a `Click:` header, so tapping one opens the session.
   most one attempt per minute, giving up after 5 failures until the agent restarts.
   It also re-checks right after the wake link fires.
 - `clicker ls` shows a REMOTE column (`-` for non-running Sprites, which are not woken).
+
+## Logs, checkpoints and restore
+
+```sh
+clicker logs <task> [-n 200]        # the agent's recent screen history (tmux scrollback)
+clicker logs <task> --service [-n]  # the agent service log: guard events, reconnects, crashes
+clicker checkpoint <task> [name]    # default name cp-YYYYMMDD-HHMMSS (UTC)
+clicker checkpoints <task>          # NAME and CREATED, newest first
+clicker restore <task> <checkpoint> [--yes] [--force]
+```
+
+- `logs` redacts Claude tokens, the ntfy URL and the task's wake key/link from its
+  output (the whole output is redacted before it is written). `--service` reads
+  the control plane, so it does not wake a suspended task. The screen mode needs a
+  live `agent` tmux session and wakes the Sprite.
+- `checkpoint` names may use letters, digits, `_`, `.` and `-`. It prints the exact
+  `clicker restore` command for the new checkpoint.
+- **Restore** replaces the *whole* filesystem and restarts services: files **and the
+  Claude conversation** go back to the checkpoint. It only works on Sprites labelled
+  `clicker`, refuses unknown checkpoints before changing anything, refuses while the
+  agent is mid-turn (`--force` overrides) and asks `[y/N]` unless `--yes`.
+  - It first takes a safety checkpoint `pre-restore-YYYYMMDD-HHMMSS` (aborting if
+    that fails) and prints the command to undo the restore at the end.
+  - **Secrets and identity are kept, not rolled back.** A checkpoint holds old
+    copies, and the OAuth refresh token in `~/.claude/.credentials.json` rotates on
+    use, so a restored one is dead. Before restoring, clicker reads `env`,
+    `.credentials.json`, `remote`, `remote-url`, `wake-key` and `wake-url` into
+    local memory only (never disk, logs or arguments). After the restore it stops
+    the agent service and tmux session first (so claude never runs with the old
+    credentials), deletes those paths, puts the current ones back with their modes
+    (files that did not exist before stay absent), clears a stale `busy` flag,
+    re-installs the current guest scripts (as `clicker remote` does), restores the
+    wake service's public/private setting and starts the agent, which resumes
+    the restored conversation with `--continue` when there is one. Putting the
+    files back is retried; if it still fails, the error names the safety checkpoint.
+    The Sprite's labels, URL access and network policy are not part of checkpoints
+    and are untouched.
+  - If clicker is killed in the window between the restore and putting the files
+    back, the in-memory copy is lost; use the safety checkpoint (`clicker restore
+    <task> pre-restore-...`, which preserves the files again) or log in again.
+
+## Max-awake guard
+
+`busy` (set when a prompt is submitted, removed by the Stop hook) holds the
+keep-awake lease, so a stalled agent would bill forever. `agent.sh` therefore
+releases the lease when either limit is hit (set in the Sprite's env file; read
+on every pass, `0` disables):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `CLICKER_STALL_MIN` | 120 | busy, but no `~/.claude/projects/**/*.jsonl` (including subagents) written for this long |
+| `CLICKER_MAX_TURN_MIN` | 720 | the turn has been busy this long in total |
+
+Baselines also include the mtime of `~/.config/clicker/wake`, so waking the task
+through the wake link or restarting the agent, or submitting a new prompt, gives a
+fresh allowance. When a limit is hit the task stops counting as busy (`last-active`
+is not touched, `busy` is not removed, the remote grace period still applies as
+usual), `agent.sh` logs one line (visible in `clicker logs <task> --service`) and
+sends exactly one push, `<task>: paused`, giving the reason and `clicker attach
+<task>`. Suspending only freezes the work; it continues when someone attaches. When
+the transcript advances again, or a new prompt or wake arrives, normal busy
+handling resumes (after a transcript-driven resume the max-turn clock restarts, so
+a task that was paused is not paused again at once). Time the Sprite spent
+suspended is not counted against the limits, and a paused task is never re-flagged
+for having slept.
