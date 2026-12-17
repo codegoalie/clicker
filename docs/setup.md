@@ -41,7 +41,8 @@ export CLICKER_CLAUDE_TOKEN_REF='op://<vault>/<item>/<field>'
 
 (The default is `op://clicker/claude/token`.) For private repos, also
 add a fine-grained GitHub PAT, scoped to the repos you'll use, to the same vault
-and set:
+and set the following. It also authenticates `gh` inside tasks; without it `gh` is
+unauthenticated:
 
 ```sh
 export CLICKER_GH_TOKEN_REF='op://clicker/github/token'

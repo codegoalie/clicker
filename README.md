@@ -70,7 +70,7 @@ Set these in your local environment:
 |---|---|---|
 | `CLICKER_ORG` | required | Sprites org (or use `--org`) |
 | `CLICKER_CLAUDE_TOKEN_REF` | `op://clicker/claude/token` | Claude token |
-| `CLICKER_GH_TOKEN_REF` | unset | GitHub token |
+| `CLICKER_GH_TOKEN_REF` | unset | GitHub token; also authenticates `gh` in tasks |
 | `CLICKER_NTFY_REF` | `op://clicker/ntfy/url` | ntfy topic URL. Notifications are off if the default can't be read |
 | `CLICKER_NTFY_TOKEN_REF` | unset | ntfy access token |
 | `CLICKER_OP_TOKEN_FILE` | `~/.config/clicker/op-service-account-token` | 1Password service account token file |
