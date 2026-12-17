@@ -34,12 +34,73 @@ touch "$CFG/wake"
 
 mtime() { stat -c %Y "$1" 2>/dev/null || echo 0; }
 
+# Max-awake guard. `busy` is touched when a prompt is submitted and removed by
+# the Stop hook; a stalled claude would hold the lease forever, so a busy task
+# is released to sleep (never removing `busy`) when either limit is hit:
+#   CLICKER_STALL_MIN    (default 120) no ~/.claude/projects/**/*.jsonl write for that long
+#   CLICKER_MAX_TURN_MIN (default 720) the turn has been busy that long in total
+# 0 disables a limit. Both are read from the env file on every pass. Baselines
+# also include the mtime of $CFG/wake, so a wake or restart gives a fresh
+# allowance, as does a new prompt. Time the Sprite spent suspended is not
+# counted (see main loop), so sleeping never re-triggers the guard.
+cfgnum() { # cfgnum NAME DEFAULT: numeric setting from the env file
+  local v
+  v=$(sed -n "s/^[[:space:]]*\(export[[:space:]]\+\)\{0,1\}$1=//p" "$CFG/env" 2>/dev/null | tail -n1 | tr -d "'\"[:space:]")
+  case $v in ''|*[!0-9]*) v=$2 ;; esac
+  echo "$v"
+}
+
+transcript_mtime() {
+  local t
+  t=$(find "$HOME/.claude/projects" -type f -name '*.jsonl' -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -n | tail -n1)
+  echo "${t:-0}"
+}
+
+g_paused=0 g_last_b=0 g_last_t=0 g_turn_base=0 g_stall_base=0 g_prev_now=0
+
+# guard_busy NOW: returns 0 if the busy task should hold the lease, 1 if paused.
+guard_busy() {
+  local now=$1 busy_m wake_m b t stall max reason first=0
+  busy_m=$(mtime "$CFG/busy"); wake_m=$(mtime "$CFG/wake")
+  b=$(( busy_m > wake_m ? busy_m : wake_m ))
+  t=$(transcript_mtime)
+  if [ "$g_last_b" = 0 ]; then first=1; fi
+  if [ "$first" = 1 ] || [ "$b" -gt "$g_last_b" ]; then
+    # New prompt, wake or agent restart: fresh allowance.
+    g_last_b=$b; g_turn_base=$b; g_stall_base=$b; g_paused=0
+    [ "$first" = 1 ] && g_last_t=$t
+  fi
+  if [ "$t" -gt "$g_last_t" ]; then
+    # Transcript advanced: normal busy handling again.
+    g_last_t=$t
+    [ "$t" -gt "$g_stall_base" ] && g_stall_base=$t
+    if [ "$g_paused" = 1 ]; then g_paused=0; g_turn_base=$now; echo "agent.sh: transcript advanced; resuming busy handling" >&2; fi
+  fi
+  [ "$g_paused" = 1 ] && return 1
+  stall=$(cfgnum CLICKER_STALL_MIN 120); max=$(cfgnum CLICKER_MAX_TURN_MIN 720)
+  reason=""
+  if [ "$stall" -gt 0 ] && [ $(( now - g_stall_base )) -ge $(( stall * 60 )) ]; then
+    reason="No transcript activity for ${stall} min while busy."
+  elif [ "$max" -gt 0 ] && [ $(( now - g_turn_base )) -ge $(( max * 60 )) ]; then
+    reason="The turn has been running for over ${max} min."
+  fi
+  [ -n "$reason" ] || return 0
+  g_paused=1
+  echo "agent.sh: guard: $reason Releasing keep-awake; the task may sleep." >&2
+  bash "$CFG/notify.sh" paused "$reason The Sprite may now sleep; work continues when you attach." </dev/null >/dev/null 2>&1
+  return 1
+}
+
 # Sprites suspend ~30s after the last connection and services don't prevent it.
 # Hold a keep-awake lease while claude is busy and, with Remote Control, for a
 # grace period after the last activity or wake so a phone can still reach it.
 need() {
   local now=$1
-  if [ -e "$CFG/busy" ]; then touch "$CFG/last-active"; return 0; fi
+  if [ -e "$CFG/busy" ]; then
+    if guard_busy "$now"; then touch "$CFG/last-active"; return 0; fi
+  else
+    g_last_b=0; g_paused=0
+  fi
   [ -e "$CFG/remote" ] || return 1
   local a b m grace
   a=$(mtime "$CFG/last-active"); b=$(mtime "$CFG/wake")
@@ -128,6 +189,13 @@ last=0
 held=0
 while tmux has-session -t agent 2>/dev/null; do
   now=$(date +%s)
+  # A gap far longer than one pass means the Sprite was suspended: don't count
+  # that time against the guard's baselines.
+  if [ "$g_prev_now" -gt 0 ] && [ $(( now - g_prev_now )) -gt 120 ]; then
+    gap=$(( now - g_prev_now ))
+    g_turn_base=$(( g_turn_base + gap )); g_stall_base=$(( g_stall_base + gap ))
+  fi
+  g_prev_now=$now
   if need "$now"; then
     if [ $((now - last)) -ge 300 ]; then
       sprite-env keep-awake --for 15m >/dev/null 2>&1 && { last=$now; held=1; }

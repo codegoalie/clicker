@@ -1,6 +1,6 @@
 #!/bin/bash
 # Claude hook: push a notification via ntfy. Reads hook JSON on stdin.
-# Usage: notify.sh [test]. Always exits 0 unless CLICKER_NOTIFY_SYNC=1 and the send fails.
+# Usage: notify.sh [test | paused <reason>]. Always exits 0 unless CLICKER_NOTIFY_SYNC=1 and the send fails.
 # shellcheck disable=SC1091
 source "$HOME/.config/clicker/env" 2>/dev/null
 [ -n "${NTFY_URL:-}" ] || exit 0
@@ -12,6 +12,11 @@ title="" prio="default" tags="" body=""
 if [ "${1:-}" = test ]; then
   title="$task: test"; tags="test_tube"
   body="$(printf 'clicker notification test\n\n%s' "$attach")"
+elif [ "${1:-}" = paused ]; then
+  # Sent by agent.sh's max-awake guard. Nobody attached means nobody is watching.
+  [ -z "$(tmux list-clients -t agent 2>/dev/null)" ] || exit 0
+  title="$task: paused"; tags="zzz"
+  body="$(printf '%s\n\n%s' "${2:-the agent was paused}" "$attach")"
 else
   # Someone is attached: they are watching, so no push.
   [ -z "$(tmux list-clients -t agent 2>/dev/null)" ] || exit 0
