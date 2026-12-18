@@ -34,11 +34,13 @@ Then put the `clicker` binary on your `PATH`.
 1. Save the Claude token in 1Password at `op://clicker/claude/token`,
    or set `CLICKER_CLAUDE_TOKEN_REF` to another reference.
 2. Set `CLICKER_ORG` to the name of your Sprites org.
-3. For private repos, store a fine-grained GitHub token in 1Password, set
-   `CLICKER_GH_TOKEN_REF` to its reference and use `https://` repo URLs.
+3. Store a fine-grained GitHub token in 1Password and set `CLICKER_GH_TOKEN_REF`
+   to its reference. It logs in `gh` in each task and lets git clone and push
+   private repos over `https://` URLs. Without it, `gh` is unauthenticated.
 4. Optional: run `clicker base build`. It creates a base Sprite with extra tools
    (pnpm, ripgrep, ast-grep) and parts of your `~/.claude` config: `CLAUDE.md`, the
-   status line, selected settings and plugins (except the Sprites plugin, which is disabled in tasks). New tasks fork from its latest checkpoint.
+   status line, selected settings and plugins. The Sprites plugin is disabled in
+   tasks. New tasks fork from its latest checkpoint.
 
 [docs/setup.md](docs/setup.md) covers unattended 1Password access and phone
 notifications through ntfy.
