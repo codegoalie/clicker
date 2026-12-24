@@ -104,6 +104,19 @@ clicker-update
 It downloads the latest build of `main` from the `termux-latest` prerelease and
 replaces `$PREFIX/bin/clicker` only if the download runs.
 
+To update from the home screen, install the Termux:Widget app from the same
+source as Termux (F-Droid and GitHub builds are signed differently), then add a
+shortcut:
+
+```sh
+mkdir -p ~/.shortcuts && chmod 700 ~/.shortcuts
+printf '#!%s/bin/sh\nexec clicker-update\n' "$PREFIX" > ~/.shortcuts/clicker-update
+chmod +x ~/.shortcuts/clicker-update
+```
+
+Add the Termux:Widget widget to the home screen and tap `clicker-update`. If the
+widget is already there, tap its refresh button first.
+
 To run unmerged changes, build on another machine instead: Termux's Go may be
 older than `go.mod` requires. clicker does no networking of its own, so a plain
 Linux build works.
