@@ -90,6 +90,15 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 			if agent != "claude" {
 				return fmt.Errorf("unsupported agent %q (only claude)", agent)
 			}
+			// Changed, not repo == "": an explicit empty --repo stays an error.
+			if !cmd.Flags().Changed("repo") {
+				u, err := originRepo(cmd.Context())
+				if err != nil {
+					return err
+				}
+				repo = u
+				fmt.Fprintf(cmd.ErrOrStderr(), "using repo %s\n", repo)
+			}
 			repoName, err := RepoName(repo)
 			if err != nil {
 				return err
@@ -194,13 +203,12 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 			return nil
 		},
 	}
-	c.Flags().StringVar(&repo, "repo", "", "git URL to clone (required)")
+	c.Flags().StringVar(&repo, "repo", "", "git URL to clone (default: the current directory's GitHub origin)")
 	c.Flags().StringVar(&base, "base", "", "fork from <sprite>:<checkpoint> (default: latest clicker-base checkpoint)")
 	c.Flags().BoolVar(&noBase, "no-base", false, "do not fork from clicker-base; create a fresh Sprite")
 	c.Flags().StringVar(&prompt, "prompt", "", "initial prompt for the agent")
 	c.Flags().BoolVar(&remote, "remote", false, "enable Claude Code Remote Control (interactive login)")
 	c.Flags().StringVar(&agent, "agent", "claude", "agent to run")
-	_ = c.MarkFlagRequired("repo")
 	return c
 }
 

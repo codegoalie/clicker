@@ -7,7 +7,8 @@ it and starts Claude Code in tmux. You can attach over SSH, detach and close you
 laptop. The agent keeps working, and the Sprite goes to sleep when the agent is done.
 
 ```sh
-clicker new fix-login --repo https://github.com/you/app --prompt "Fix the login redirect bug"
+# from a checkout of a GitHub repo, or pass --repo <url>
+clicker new fix-login --prompt "Fix the login redirect bug"
 clicker attach fix-login     # detach with Ctrl-b d
 clicker rm fix-login
 ```
@@ -49,7 +50,7 @@ notifications through ntfy and running clicker from Termux on Android.
 
 | Command | What it does |
 |---|---|
-| `clicker new <task> --repo <url>` | Create a Sprite and start the agent. Takes `--prompt`, `--remote`, `--base <sprite>:<checkpoint>` and `--no-base` |
+| `clicker new <task>` | Create a Sprite and start the agent. Takes `--repo <url>` (default: the current directory's GitHub origin), `--prompt`, `--remote`, `--base <sprite>:<checkpoint>` and `--no-base` |
 | `clicker attach <task>` | Attach to the agent's tmux session, starting it if needed |
 | `clicker ls` | List tasks and their status |
 | `clicker logs <task>` | Show recent screen history, or the service log with `--service` |
