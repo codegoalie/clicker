@@ -121,6 +121,8 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 					return err
 				}
 				envFile.WriteString("export GH_TOKEN=" + shell.Quote(gh) + "\n")
+			} else {
+				fmt.Fprintln(cmd.ErrOrStderr(), "gh not authenticated in this task: CLICKER_GH_TOKEN_REF is not set")
 			}
 
 			var redact []string
