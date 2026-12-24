@@ -1,0 +1,18 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Install or update clicker in Termux from the latest build of main.
+set -eu
+
+url=https://github.com/codegoalie/clicker/releases/download/termux-latest/clicker-linux-arm64
+bin=$PREFIX/bin
+
+# Same filesystem as the target, so the mv is atomic.
+tmp=$(mktemp "$bin/clicker.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+
+curl -fL -o "$tmp" "$url"
+[ -s "$tmp" ] # an empty file would pass the --help check below
+chmod 755 "$tmp"
+"$tmp" --help >/dev/null
+mv -f "$tmp" "$bin/clicker"
+echo "clicker updated: $bin/clicker"
