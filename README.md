@@ -42,8 +42,8 @@ Then put the `clicker` binary on your `PATH`.
    status line, selected settings and plugins. The Sprites plugin is disabled in
    tasks. New tasks fork from its latest checkpoint.
 
-[docs/setup.md](docs/setup.md) covers unattended 1Password access and phone
-notifications through ntfy.
+[docs/setup.md](docs/setup.md) covers unattended 1Password access, phone
+notifications through ntfy and running clicker from Termux on Android.
 
 ## Commands
 

@@ -55,6 +55,106 @@ OP_SERVICE_ACCOUNT_TOKEN="$(cat ~/.config/clicker/op-service-account-token)" \
   op read "$CLICKER_CLAUDE_TOKEN_REF" >/dev/null && echo ok
 ```
 
+## Termux (Android)
+
+Running clicker from a phone. Verified on a Pixel 9a, December 2026.
+
+### Install Termux
+
+Use the F-Droid (or GitHub) build, not the Google Play build. The Play build
+targets a recent Android SDK, so it can only start programs through
+`/system/bin/linker64`. As a result:
+
+- The 1Password CLI (`op`, shipped only as a static non-PIE Linux binary) fails
+  with `has unexpected e_type: 2`, even under proot.
+- Go binaries built without cgo receive their own path as the first argument
+  (clicker reports `unknown command "/data/.../clicker"`).
+
+The F-Droid build (target SDK 28) runs both. Play Protect warns that its APK is
+unsafe because it targets an old SDK; that is expected. Switching builds means
+uninstalling the Play one, which deletes all Termux data.
+
+Do a full upgrade before installing anything, or new packages can fail to link
+(e.g. openssh with `library "libcrypto.so.4" not found`):
+
+```sh
+yes | pkg upgrade -y -o Dpkg::Options::=--force-confnew
+pkg install openssh proot unzip
+```
+
+Run `termux-wake-lock`, and allow Termux to always run in the background when
+Android asks. Otherwise Android kills Termux processes (including SSH sessions)
+when Termux leaves the foreground.
+
+### Install clicker
+
+Build on another machine: Termux's Go may be older than `go.mod` requires.
+clicker does no networking of its own, so a plain Linux build works.
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o clicker ./cmd/clicker
+```
+
+Copy it to `$PREFIX/bin/` on the phone and `chmod +x` it.
+
+### SSH key for Sprites
+
+Generate a separate key on the phone and point sprites.dev at it:
+
+```sh
+ssh-keygen -t ed25519 -C clicker-phone -f ~/.ssh/id_ed25519_sprites
+printf 'Host sprites.dev\n  IdentityFile ~/.ssh/id_ed25519_sprites\n  IdentitiesOnly yes\n' >> ~/.ssh/config
+ssh <org>@sprites.dev sprite list
+```
+
+The first connection with a new key prints a code and
+`Open: https://sprites.dev/auth/device`, then waits up to 120 seconds. Approve
+the code in a browser. Another device is easiest; with the phone's browser,
+Termux must be allowed to run in the background or the wait is killed. There is
+no dashboard page for adding keys.
+
+### 1Password CLI
+
+Download the linux arm64 zip from 1Password
+(`https://cache.agilebits.com/dist/1P/op2/pkg/v<version>/op_linux_arm64_v<version>.zip`),
+unzip `op` into `~/.local/op/`, and put this wrapper at `$PREFIX/bin/op`
+(`chmod +x`):
+
+```sh
+#!/data/data/com.termux/files/usr/bin/sh
+export PROOT_NO_SECCOMP=1
+export SSL_CERT_FILE=$PREFIX/etc/tls/cert.pem
+exec proot --kill-on-exit -b $PREFIX/etc/resolv.conf:/etc/resolv.conf $HOME/.local/op/op "$@"
+```
+
+- `PROOT_NO_SECCOMP=1`: without it each call took about 3 minutes.
+- `SSL_CERT_FILE`: points Go at Termux's CA bundle.
+- `-b .../resolv.conf`: Android has no `/etc/resolv.conf`, so without the bind
+  `op` looks up DNS on `[::1]:53` and fails.
+- `--kill-on-exit`: `op` starts a background `op daemon` on every call and proot
+  waits for all its processes to exit, so without this `op read` never returns.
+  `OP_CACHE=false` and `--cache=false` do not stop the daemon.
+
+### Service account token
+
+Pasting into `cat >` echoes the token and leaves it in Termux's scrollback. Use
+this instead:
+
+```sh
+mkdir -p ~/.config/clicker
+read -rs t; printf '%s' "$t" > ~/.config/clicker/op-service-account-token; echo "saved ${#t} chars"; unset t
+chmod 600 ~/.config/clicker/op-service-account-token
+```
+
+Paste with long-press → Paste, then press Enter once. `saved 0 chars` means the
+paste did not land.
+
+### Configure and check
+
+Set `CLICKER_ORG` and the `*_REF` variables (see
+[Configuration](../README.md#configuration)) in `~/.bashrc`. Check with
+`clicker ls` and the [Verify](#verify) command above.
+
 ## Push notifications (ntfy)
 
 Task Sprites push a phone notification when the agent finishes (`<task>: done`,
