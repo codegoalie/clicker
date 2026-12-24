@@ -88,8 +88,25 @@ when Termux leaves the foreground.
 
 ### Install clicker
 
-Build on another machine: Termux's Go may be older than `go.mod` requires.
-clicker does no networking of its own, so a plain Linux build works.
+Install the update script once:
+
+```sh
+curl -fL -o $PREFIX/bin/clicker-update https://raw.githubusercontent.com/codegoalie/clicker/main/scripts/clicker-update
+chmod +x $PREFIX/bin/clicker-update
+```
+
+Then run it to install clicker, and again whenever you want to update:
+
+```sh
+clicker-update
+```
+
+It downloads the latest build of `main` from the `termux-latest` prerelease and
+replaces `$PREFIX/bin/clicker` only if the download runs.
+
+To run unmerged changes, build on another machine instead: Termux's Go may be
+older than `go.mod` requires. clicker does no networking of its own, so a plain
+Linux build works.
 
 ```sh
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o clicker ./cmd/clicker
