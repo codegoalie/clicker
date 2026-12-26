@@ -28,9 +28,10 @@ func baseCmd(backend func() sprites.Backend, client func() sprites.Client) *cobr
 	c.PersistentFlags().StringVar(&name, "name", defaultBase, "base Sprite name")
 
 	build := &cobra.Command{
-		Use:   "build",
-		Short: "Create or update the base Sprite (tools, config, plugins) and checkpoint it",
-		Args:  cobra.NoArgs,
+		Use:               "build",
+		Short:             "Create or update the base Sprite (tools, config, plugins) and checkpoint it",
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := ValidateTask(name); err != nil {
 				return err
@@ -60,9 +61,10 @@ func baseCmd(backend func() sprites.Backend, client func() sprites.Client) *cobr
 		},
 	}
 	sync := &cobra.Command{
-		Use:   "sync",
-		Short: "Sync allowlisted Claude config into the base and checkpoint it",
-		Args:  cobra.NoArgs,
+		Use:               "sync",
+		Short:             "Sync allowlisted Claude config into the base and checkpoint it",
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := ValidateTask(name); err != nil {
 				return err
@@ -84,9 +86,10 @@ func baseCmd(backend func() sprites.Backend, client func() sprites.Client) *cobr
 		},
 	}
 	ls := &cobra.Command{
-		Use:   "ls",
-		Short: "List the base's v<N> checkpoints",
-		Args:  cobra.NoArgs,
+		Use:               "ls",
+		Short:             "List the base's v<N> checkpoints",
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cps, err := client().Checkpoints(cmd.Context(), name)
 			if err != nil {

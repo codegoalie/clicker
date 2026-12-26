@@ -28,12 +28,13 @@ const (
 	restartAgent      = `tmux kill-session -t agent 2>/dev/null; ` + bootstrap.EnsureAgent
 )
 
-func remoteCmd(backend func() sprites.Backend) *cobra.Command {
+func remoteCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	var off, force bool
 	c := &cobra.Command{
-		Use:   "remote <task>",
-		Short: "Enable (or --off disable) Claude Code Remote Control for a task",
-		Args:  cobra.ExactArgs(1),
+		Use:               "remote <task>",
+		Short:             "Enable (or --off disable) Claude Code Remote Control for a task",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeTasks(client),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := ValidateTask(args[0]); err != nil {
 				return err
