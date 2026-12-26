@@ -141,9 +141,10 @@ func logsCmd(backend func() sprites.Backend, client func() sprites.Client) *cobr
 	var n int
 	var service bool
 	c := &cobra.Command{
-		Use:   "logs <task>",
-		Short: "Show the agent's recent screen history (or --service: the agent service log)",
-		Args:  cobra.ExactArgs(1),
+		Use:               "logs <task>",
+		Short:             "Show the agent's recent screen history (or --service: the agent service log)",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeTasks(client),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			task := args[0]
 			if err := ValidateTask(task); err != nil {
@@ -195,9 +196,10 @@ func joinLines(lines []string) string {
 
 func checkpointCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	return &cobra.Command{
-		Use:   "checkpoint <task> [name]",
-		Short: "Checkpoint a task's Sprite (default name cp-YYYYMMDD-HHMMSS, UTC)",
-		Args:  cobra.RangeArgs(1, 2),
+		Use:               "checkpoint <task> [name]",
+		Short:             "Checkpoint a task's Sprite (default name cp-YYYYMMDD-HHMMSS, UTC)",
+		Args:              cobra.RangeArgs(1, 2),
+		ValidArgsFunction: completeTasks(client),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			task := args[0]
 			if err := ValidateTask(task); err != nil {
@@ -225,9 +227,10 @@ func checkpointCmd(backend func() sprites.Backend, client func() sprites.Client)
 
 func checkpointsCmd(client func() sprites.Client) *cobra.Command {
 	return &cobra.Command{
-		Use:   "checkpoints <task>",
-		Short: "List a task's checkpoints, newest first",
-		Args:  cobra.ExactArgs(1),
+		Use:               "checkpoints <task>",
+		Short:             "List a task's checkpoints, newest first",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeTasks(client),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := ValidateTask(args[0]); err != nil {
 				return err
@@ -358,6 +361,8 @@ func restoreCmd(backend func() sprites.Backend, client func() sprites.Client) *c
 		Use:   "restore <task> <checkpoint>",
 		Short: "Restore a task's Sprite (files and conversation) to a checkpoint",
 		Args:  cobra.ExactArgs(2),
+		// The checkpoint argument is not completed: listing checkpoints wakes the Sprite.
+		ValidArgsFunction: completeTasks(client),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			task, cpName := args[0], args[1]
 			if err := ValidateTask(task); err != nil {

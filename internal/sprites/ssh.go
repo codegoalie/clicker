@@ -3,6 +3,7 @@ package sprites
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -28,6 +29,10 @@ type SSH struct{ Org string }
 func (s SSH) host(user string) string { return user + "@sprites.dev" }
 
 func (s SSH) Control(ctx context.Context, line string) ([][]byte, error) {
+	// Shell completion can get here without an org; do not run ssh as "@sprites.dev".
+	if s.Org == "" {
+		return nil, errors.New("no Sprites org")
+	}
 	cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", s.host(s.Org), line)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb

@@ -71,7 +71,7 @@ func New() *cobra.Command {
 	}
 	client := func() sprites.Client { return sprites.Client{B: backend()} }
 
-	root.AddCommand(newCmd(backend, client), attachCmd(backend), lsCmd(backend, client), rmCmd(client), notifyCmd(backend), remoteCmd(backend), baseCmd(backend, client), logsCmd(backend, client), checkpointCmd(backend, client), checkpointsCmd(client), restoreCmd(backend, client))
+	root.AddCommand(newCmd(backend, client), attachCmd(backend, client), lsCmd(backend, client), rmCmd(client), notifyCmd(backend, client), remoteCmd(backend, client), baseCmd(backend, client), logsCmd(backend, client), checkpointCmd(backend, client), checkpointsCmd(client), restoreCmd(backend, client))
 	return root
 }
 
@@ -79,9 +79,10 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 	var repo, base, prompt, agent string
 	var noBase, remote bool
 	c := &cobra.Command{
-		Use:   "new <task>",
-		Short: "Create a Sprite for a task and start the agent in it",
-		Args:  cobra.ExactArgs(1),
+		Use:               "new <task>",
+		Short:             "Create a Sprite for a task and start the agent in it",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			task := args[0]
 			if err := ValidateTask(task); err != nil {
@@ -212,11 +213,12 @@ func newCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra
 	return c
 }
 
-func attachCmd(backend func() sprites.Backend) *cobra.Command {
+func attachCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	return &cobra.Command{
-		Use:   "attach <task>",
-		Short: "Attach to the agent's tmux session",
-		Args:  cobra.ExactArgs(1),
+		Use:               "attach <task>",
+		Short:             "Attach to the agent's tmux session",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeTasks(client),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := ValidateTask(args[0]); err != nil {
 				return err
@@ -235,9 +237,10 @@ func attachCmd(backend func() sprites.Backend) *cobra.Command {
 
 func lsCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	return &cobra.Command{
-		Use:   "ls",
-		Short: "List clicker Sprites",
-		Args:  cobra.NoArgs,
+		Use:               "ls",
+		Short:             "List clicker Sprites",
+		Args:              cobra.NoArgs,
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			list, err := client().List(cmd.Context())
 			if err != nil {
@@ -267,9 +270,10 @@ func lsCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.
 func rmCmd(client func() sprites.Client) *cobra.Command {
 	var yes bool
 	c := &cobra.Command{
-		Use:   "rm <task>",
-		Short: "Delete a task's Sprite",
-		Args:  cobra.ExactArgs(1),
+		Use:               "rm <task>",
+		Short:             "Delete a task's Sprite",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeTasks(client),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := ValidateTask(args[0]); err != nil {
 				return err
@@ -316,12 +320,13 @@ func envOr(k, def string) string {
 	return def
 }
 
-func notifyCmd(backend func() sprites.Backend) *cobra.Command {
+func notifyCmd(backend func() sprites.Backend, client func() sprites.Client) *cobra.Command {
 	c := &cobra.Command{Use: "notify", Short: "Notification helpers"}
 	c.AddCommand(&cobra.Command{
-		Use:   "test <task>",
-		Short: "Send a test push notification from a task's Sprite",
-		Args:  cobra.ExactArgs(1),
+		Use:               "test <task>",
+		Short:             "Send a test push notification from a task's Sprite",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeTasks(client),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := ValidateTask(args[0]); err != nil {
 				return err
