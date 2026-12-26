@@ -30,6 +30,18 @@ go build -o clicker ./cmd/clicker
 
 Then put the `clicker` binary on your `PATH`.
 
+### Shell completion
+
+Tab completes commands, flags and task names. For zsh, add this to `~/.zshrc`
+after `compinit` (or after oh-my-zsh is sourced, if you use it):
+
+```sh
+source <(clicker completion zsh)
+```
+
+For other shells, see `clicker completion --help`. Task names are fetched live
+over `ssh`, so Tab takes a moment.
+
 ## Setup
 
 1. Save the Claude token in 1Password at `op://clicker/claude/token`,
