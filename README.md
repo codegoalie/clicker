@@ -43,6 +43,9 @@ Then put the `clicker` binary on your `PATH`.
    status line, selected settings and plugins. The Sprites plugin is disabled in
    tasks. New tasks fork from its latest checkpoint.
 
+If a repo has a `.clicker/setup.sh`, `clicker new` runs it before starting Claude,
+for example to install tools. See [Per-repo setup](docs/setup.md#per-repo-setup).
+
 [docs/setup.md](docs/setup.md) covers unattended 1Password access, phone
 notifications through ntfy and running clicker from Termux on Android.
 

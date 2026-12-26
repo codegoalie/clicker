@@ -185,6 +185,24 @@ Set `CLICKER_ORG` and the `*_REF` variables (see
 [Configuration](../README.md#configuration)) in `~/.bashrc`. Check with
 `clicker ls` and the [Verify](#verify) command above.
 
+## Per-repo setup
+
+To give tasks tools your repo needs, commit a script at `.clicker/setup.sh`.
+`clicker new` runs it in the Sprite after cloning the repo and before starting
+Claude. A repo without the file is unaffected.
+
+- It runs as `bash .clicker/setup.sh` (no executable bit needed) from the repo
+  root, with no stdin.
+- It is stopped after 10 minutes.
+- A failure or timeout does not fail `clicker new`: it prints a warning with the
+  exit code (124 for a timeout) and starts Claude anyway.
+- It runs on every `clicker new`, including forks with `--base <task>:<cp>` where
+  the repo and earlier installs are already there, so it must be idempotent.
+- It has the task's environment, so it can read the task's credentials, such as
+  `GH_TOKEN` and the Claude token.
+- It is read from the cloned checkout, normally the default branch, so push it
+  there for it to take effect. A fork uses the copy already on its disk.
+
 ## Push notifications (ntfy)
 
 Task Sprites push a phone notification when the agent finishes (`<task>: done`,
