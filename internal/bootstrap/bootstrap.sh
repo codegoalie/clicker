@@ -32,6 +32,17 @@ grep -q repo.env "$CFG/env" || printf '%s\n' '[ -f "$HOME/.config/clicker/repo.e
 
 update_claude
 
+# Per-repo setup, before claude starts. Runs on every new task, including forks
+# that already have the repo, so the script must be idempotent. Never fatal.
+if [ -f "$REPO_DIR/.clicker/setup.sh" ]; then
+  echo "running .clicker/setup.sh"
+  rc=0
+  (cd "$REPO_DIR" && timeout --kill-after=10 600 bash .clicker/setup.sh </dev/null) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "warning: .clicker/setup.sh failed (exit $rc), continuing" >&2
+  fi
+fi
+
 # e. register service (idempotent)
 tmux kill-session -t agent 2>/dev/null || true
 sprite-env service delete agent >/dev/null 2>&1 || true
