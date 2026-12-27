@@ -23,6 +23,7 @@ var MergeScript string
 var settingsKeys = []string{
 	"outputStyle", "alwaysThinkingEnabled", "includeCoAuthoredBy",
 	"agentPushNotifEnabled", "enabledPlugins", "extraKnownMarketplaces", "statusLine",
+	"model",
 }
 
 // spritesPlugin is never enabled in the guest: its MCP server needs auth and
